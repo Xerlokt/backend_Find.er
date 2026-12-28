@@ -53,14 +53,14 @@ describe('RegisterUseCase', () => {
 
   it('substitui a conta antiga quando o email existe mas nunca foi verificado', async () => {
     const userRepo = makeUserRepo()
-    userRepo.findByEmail.mockResolvedValue({ id: 'old', emailVerifiedAt: null } as any)
+    userRepo.findByEmail.mockResolvedValue({ id: 'old', emailVerifiedAt: null, createdAt: new Date(Date.now() - 60 * 60_000) } as any)
     userRepo.deleteUnverifiedByEmail.mockResolvedValue(true)
     userRepo.create.mockResolvedValue({ id: 'u2', role: 'CANDIDATE' } as any)
     const refreshRepo = makeRefreshRepo()
     refreshRepo.create.mockResolvedValue({} as any)
     const uc = new RegisterUseCase(userRepo, refreshRepo, makeHash(), makeToken())
     await expect(uc.execute({ email: 'a@b.com', password: 'password1', role: 'CANDIDATE' })).resolves.toHaveProperty('accessToken')
-    expect(userRepo.deleteUnverifiedByEmail).toHaveBeenCalledWith('a@b.com')
+    expect(userRepo.deleteUnverifiedByEmail).toHaveBeenCalledWith('a@b.com', expect.any(Date))
   })
 
   it('returns accessToken and refreshToken on successful registration', async () => {

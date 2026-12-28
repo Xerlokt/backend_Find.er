@@ -16,7 +16,8 @@ const CandidateProfileSchema = z.object({
   skills: z.array(z.string()).min(1),
   preferredModalities: z.array(z.enum(['REMOTE', 'HYBRID', 'IN_PERSON'])).min(1),
   salaryExpectation: z.number().positive().optional(),
-  searchRadiusKm: z.number().int().positive().default(50),
+  // sem .default: omitido não pode sobrescrever o valor salvo (no create o default 50 vem do banco)
+  searchRadiusKm: z.number().int().positive().optional(),
 })
 
 export class CandidateController {

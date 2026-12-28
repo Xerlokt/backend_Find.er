@@ -33,3 +33,15 @@ export async function authenticate(request: FastifyRequest, reply: FastifyReply)
     throw new DomainError('Email não verificado', 'EMAIL_NOT_VERIFIED', 403)
   }
 }
+
+/**
+ * Autenticação do upgrade de WebSocket. O WebSocket do navegador não permite header Authorization,
+ * então aceita o access token (15min) em `?token=` quando o header não veio.
+ */
+export async function authenticateWebSocket(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  const token = (request.query as { token?: unknown } | undefined)?.token
+  if (!request.headers.authorization && typeof token === 'string' && token.length > 0) {
+    request.headers.authorization = `Bearer ${token}`
+  }
+  await authenticate(request, reply)
+}

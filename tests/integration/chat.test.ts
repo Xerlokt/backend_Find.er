@@ -1,5 +1,6 @@
 import '../helpers/setup'
 import { buildApp } from '../../src/app'
+import { encodeUnlockToken } from '../../src/application/utils/unlock-token'
 import supertest from 'supertest'
 import {
   createUser,
@@ -77,7 +78,7 @@ describe('Chat Integration Tests', () => {
       // Unlock requires a DISLIKE swipe to exist (credits.service.ts line 23)
       await createSwipe(candProfile.id, job.id, { direction: 'DISLIKE' })
       const res = await supertest(app.server)
-        .post(`/jobs/${job.id}/candidates/${candProfile.id}/unlock`)
+        .post(`/jobs/${job.id}/candidates/${encodeUnlockToken(candProfile.id, job.id)}/unlock`)
         .set('Authorization', `Bearer ${recToken}`)
         .send()
       expect(res.status).toBe(201)

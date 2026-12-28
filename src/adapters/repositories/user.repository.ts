@@ -4,9 +4,23 @@ import { IUserRepository, UserPublic } from '../../domain/interfaces/user.reposi
 import { User, UserRole } from '../../domain/entities/user.entity'
 import { DomainError } from '../../application/errors/domain.error'
 
+type UserFinder = Pick<typeof prisma, 'user'>
+
+/**
+ * Os emails novos são gravados em minúsculas (normalizeEmail), então o caminho comum é um findUnique pelo índice único.
+ * Contas antigas podem ter maiúsculas: só se o exato falhar cai no findFirst insensitive (sem índice, mas só nesse
+ * caso: login/cadastro de email inexistente), assim ninguém fica inacessível sem precisar de migration destrutiva.
+ */
+async function findUserRowByEmail(db: UserFinder, email: string) {
+  const normalized = email.trim().toLowerCase()
+  const exact = await db.user.findUnique({ where: { email: normalized } })
+  if (exact) return exact
+  return db.user.findFirst({ where: { email: { equals: normalized, mode: 'insensitive' } } })
+}
+
 export class UserRepository implements IUserRepository {
   async findByEmail(email: string): Promise<User | null> {
-    const row = await prisma.user.findUnique({ where: { email } })
+    const row = await findUserRowByEmail(prisma, email)
     return row ? this.toDomain(row) : null
   }
 
@@ -33,13 +47,14 @@ export class UserRepository implements IUserRepository {
     }
   }
 
-  async deleteUnverifiedByEmail(email: string): Promise<boolean> {
+  async deleteUnverifiedByEmail(email: string, createdBefore: Date): Promise<boolean> {
     return prisma.$transaction(async (tx) => {
-      const user = await tx.user.findUnique({
-        where: { email },
-        include: { recruiterProfile: true },
-      })
-      if (!user || user.emailVerifiedAt || user.role === 'ADMIN') return false
+      const found = await findUserRowByEmail(tx, email)
+      const user = found
+        ? await tx.user.findUnique({ where: { id: found.id }, include: { recruiterProfile: true } })
+        : null
+      // regra única da janela de segurança, checada dentro da transação (sem corrida com a verificação do dono)
+      if (!user || user.emailVerifiedAt || user.role === 'ADMIN' || user.createdAt > createdBefore) return false
 
       await tx.user.delete({ where: { id: user.id } })
       const companyId = user.recruiterProfile?.companyId
@@ -73,14 +88,22 @@ export class UserRepository implements IUserRepository {
       if (byGoogleId) return { user: this.toDomain(byGoogleId), isNew: false }
 
       // Link googleId to existing account by email
-      const existing = await tx.user.findUnique({ where: { email: data.email } })
+      const existing = await findUserRowByEmail(tx, data.email)
       if (existing) {
+        // Pré-sequestro: conta nunca verificada pode ter sido criada por um invasor com o email da vítima
+        // e uma senha dele. Ao vincular o Google, a senha é zerada e sessões/códigos pendentes são apagados.
+        const wasUnverified = existing.emailVerifiedAt === null
+        if (wasUnverified) {
+          await tx.refreshToken.deleteMany({ where: { userId: existing.id } })
+          await tx.emailVerification.deleteMany({ where: { userId: existing.id } })
+        }
         const updated = await tx.user.update({
           where: { id: existing.id },
           data: {
             googleId: data.googleId,
             avatarUrl: data.avatarUrl ?? existing.avatarUrl,
             emailVerifiedAt: existing.emailVerifiedAt ?? new Date(),
+            ...(wasUnverified ? { passwordHash: null } : {}),
           },
         })
         return { user: this.toDomain(updated), isNew: false }

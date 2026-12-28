@@ -162,6 +162,7 @@ model Job {
   isActive       Boolean   @default(true)
   createdAt      DateTime  @default(now())
   discProfile    String?   // DISC-03: optional desired DISC profile (D/I/S/C)
+  deactivationReason String?  // 'EXPIRED' (cron) | 'MANUAL' (recrutador); null = ativa ou legado sem motivo
 
   swipes  Swipe[]
   views   JobView[]

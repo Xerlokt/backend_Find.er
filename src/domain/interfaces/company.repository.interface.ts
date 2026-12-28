@@ -18,7 +18,8 @@ export interface ICompanyRepository {
    * Libera um CNPJ preso por cadastro nunca verificado: apaga a empresa e seus recrutadores,
    * desde que nenhum tenha verificado o email. Devolve true se liberou (ou se não havia dono).
    */
-  removeUnverifiedByCnpj(cnpj: string): Promise<boolean>
+  /** Só remove cadastro pendente criado antes de `createdBefore` (janela de segurança: o CNPJ é público). */
+  removeUnverifiedByCnpj(cnpj: string, createdBefore: Date): Promise<boolean>
   /** Cria usuário RECRUITER + empresa + vínculo numa única transação. */
   createWithRecruiter(data: {
     email: string

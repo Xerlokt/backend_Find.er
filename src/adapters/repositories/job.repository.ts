@@ -1,6 +1,6 @@
 import { prisma } from '../../infrastructure/database/prisma'
 import { IJobRepository } from '../../domain/interfaces/job.repository.interface'
-import { Job, Modality } from '../../domain/entities/job.entity'
+import { Job, Modality, DeactivationReason } from '../../domain/entities/job.entity'
 import { RecruiterProfile } from '../../domain/entities/recruiter.entity'
 
 export class JobRepository implements IJobRepository {
@@ -54,7 +54,7 @@ export class JobRepository implements IJobRepository {
   async deactivateExpiredJobs(): Promise<number> {
     const result = await prisma.job.updateMany({
       where: { isActive: true, expiresAt: { lt: new Date() } },
-      data: { isActive: false },
+      data: { isActive: false, deactivationReason: 'EXPIRED' },
     })
     return result.count
   }
@@ -76,6 +76,7 @@ export class JobRepository implements IJobRepository {
       expiresAt: row.expiresAt,
       isActive: row.isActive,
       createdAt: row.createdAt,
+      deactivationReason: (row.deactivationReason ?? null) as DeactivationReason | null,
       discProfile: row.discProfile ?? null,  // DISC-03: optional desired DISC profile
     }
   }

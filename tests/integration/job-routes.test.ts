@@ -384,3 +384,107 @@ describe('DELETE /jobs/:id/deactivate', () => {
     await app.close()
   })
 })
+
+// ─────────────────────────────────────────────────────────────────────────────
+describe('Validação de vagas (Zod 400 / regras 422)', () => {
+  const create = async (over: Record<string, unknown>) => {
+    const app = await buildApp({ testing: true })
+    await app.ready()
+    const company = await createCompany()
+    const { token } = await createRecruiterWithProfile(app, company.id, `val-${Math.random().toString(36).slice(2)}`)
+    const res = await supertest(app.server).post('/jobs').set('Authorization', `Bearer ${token}`).send({ ...buildValidJobBody(), ...over })
+    await app.close()
+    return res
+  }
+
+  it('422 INVALID_SALARY_RANGE quando salaryMin > salaryMax', async () => {
+    const res = await create({ salaryMin: 9000, salaryMax: 5000 })
+    expect(res.status).toBe(422)
+    expect(res.body.code).toBe('INVALID_SALARY_RANGE')
+  })
+
+  it('422 INVALID_EXPIRES_AT quando expiresAt está no passado', async () => {
+    const res = await create({ expiresAt: new Date(Date.now() - 60_000).toISOString() })
+    expect(res.status).toBe(422)
+    expect(res.body.code).toBe('INVALID_EXPIRES_AT')
+  })
+
+  it('422 INVALID_LOCATION quando só lat vem', async () => {
+    const res = await create({ lat: -23.5 })
+    expect(res.status).toBe(422)
+    expect(res.body.code).toBe('INVALID_LOCATION')
+  })
+
+  it('400 quando requiredSkills tem mais de 30 itens, item vazio ou item gigante', async () => {
+    expect((await create({ requiredSkills: Array.from({ length: 31 }, (_, i) => `s${i}`) })).status).toBe(400)
+    expect((await create({ requiredSkills: ['   '] })).status).toBe(400)
+    expect((await create({ requiredSkills: ['x'.repeat(65)] })).status).toBe(400)
+  })
+
+  it('400 quando professionId passa de 64 caracteres', async () => {
+    expect((await create({ professionId: 'p'.repeat(65) })).status).toBe(400)
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+describe('PATCH /jobs/:id — regras, reativação e cache', () => {
+  const patch = (app: Awaited<ReturnType<typeof buildApp>>, token: string, id: string, body: Record<string, unknown>) =>
+    supertest(app.server).patch(`/jobs/${id}`).set('Authorization', `Bearer ${token}`).send(body)
+
+  it('422 quando só salaryMax vem e fica abaixo do salaryMin salvo', async () => {
+    const app = await buildApp({ testing: true })
+    await app.ready()
+    const company = await createCompany()
+    const { token, profile } = await createRecruiterWithProfile(app, company.id, 'patch-sal')
+    const job = await createJob(company.id, profile.id)
+    await prisma.job.update({ where: { id: job.id }, data: { salaryMin: 5000, salaryMax: 8000 } })
+    const res = await patch(app, token, job.id, { salaryMax: 3000 })
+    expect(res.status).toBe(422)
+    expect(res.body.code).toBe('INVALID_SALARY_RANGE')
+    await app.close()
+  })
+
+  it('vaga desativada pelo cron volta a ficar ativa ao mover expiresAt para o futuro; a desativada manualmente não', async () => {
+    const app = await buildApp({ testing: true })
+    await app.ready()
+    const company = await createCompany()
+    const { token, profile } = await createRecruiterWithProfile(app, company.id, 'patch-react')
+    const expired = await createJob(company.id, profile.id, { expiresAt: new Date(Date.now() - 86_400_000) })
+    const { JobRepository } = await import('../../src/adapters/repositories/job.repository')
+    await new JobRepository().deactivateExpiredJobs() // cron: isActive=false, reason EXPIRED
+    expect((await prisma.job.findUniqueOrThrow({ where: { id: expired.id } })).deactivationReason).toBe('EXPIRED')
+
+    const future = new Date(Date.now() + 5 * 86_400_000).toISOString()
+    const res = await patch(app, token, expired.id, { expiresAt: future })
+    expect(res.status).toBe(200)
+    expect(res.body.isActive).toBe(true)
+    expect((await prisma.job.findUniqueOrThrow({ where: { id: expired.id } })).deactivationReason).toBeNull()
+
+    const manual = await createJob(company.id, profile.id)
+    const deact = await supertest(app.server).delete(`/jobs/${manual.id}/deactivate`).set('Authorization', `Bearer ${token}`)
+    expect(deact.status).toBe(200)
+    const res2 = await patch(app, token, manual.id, { expiresAt: future })
+    expect(res2.status).toBe(200)
+    expect(res2.body.isActive).toBe(false)
+    expect((await prisma.job.findUniqueOrThrow({ where: { id: manual.id } })).isActive).toBe(false)
+    await app.close()
+  })
+
+  it('invalida o cache de ranking da vaga editada', async () => {
+    const app = await buildApp({ testing: true })
+    await app.ready()
+    const { getRedisClient } = await import('../../src/infrastructure/database/redis')
+    const company = await createCompany()
+    const { token, profile } = await createRecruiterWithProfile(app, company.id, 'patch-cache')
+    const job = await createJob(company.id, profile.id)
+    const other = await createJob(company.id, profile.id)
+    const redis = getRedisClient()
+    await redis.set(`ranking:${job.id}`, '[]', 'EX', 60)
+    await redis.set(`ranking:${other.id}`, '[]', 'EX', 60)
+    const res = await patch(app, token, job.id, { title: 'Novo título' })
+    expect(res.status).toBe(200)
+    expect(await redis.get(`ranking:${job.id}`)).toBeNull()
+    expect(await redis.get(`ranking:${other.id}`)).not.toBeNull()
+    await app.close()
+  })
+})

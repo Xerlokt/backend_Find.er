@@ -4,6 +4,7 @@ import { RegisterUseCase } from '../../application/use-cases/auth/register.use-c
 import { LoginUseCase } from '../../application/use-cases/auth/login.use-case'
 import { RefreshTokenUseCase } from '../../application/use-cases/auth/refresh-token.use-case'
 import { LogoutUseCase } from '../../application/use-cases/auth/logout.use-case'
+import { GoogleTokenVerifierAdapter } from '../services/google-token-verifier.adapter'
 import { LoginWithGoogleUseCase } from '../../application/use-cases/auth/login-with-google.use-case'
 import { RegisterCompanyUseCase } from '../../application/use-cases/auth/register-company.use-case'
 import { CompanyRepository } from '../repositories/company.repository'
@@ -25,23 +26,25 @@ import { NodemailerAdapter } from '../services/nodemailer.adapter'
 import { SendEmailVerificationUseCase } from '../../application/use-cases/auth/send-email-verification.use-case'
 import { ChangeUnverifiedEmailUseCase } from '../../application/use-cases/auth/change-unverified-email.use-case'
 import { VerifyEmailUseCase } from '../../application/use-cases/auth/verify-email.use-case'
+import { httpUrlSchema } from './http-url.schema'
+import { emailSchema } from './email.schema'
 
 const RegisterBodySchema = z.object({
-  email: z.string().email(),
+  email: emailSchema,
   password: z.string().min(8),
   role: z.enum(['CANDIDATE', 'RECRUITER']),
 })
 
 const RegisterCompanyBodySchema = z.object({
-  email: z.string().email(),
+  email: emailSchema,
   password: z.string().min(8),
   cnpj: z.string().min(1),
   description: z.string().max(1000).optional(),
-  logoUrl: z.string().url().optional(),
+  logoUrl: httpUrlSchema.optional(),
 })
 
 const LoginBodySchema = z.object({
-  email: z.string().email(),
+  email: emailSchema,
   password: z.string().min(1),
 })
 
@@ -50,7 +53,7 @@ const VerifyEmailBodySchema = z.object({
 })
 
 const ChangeEmailBodySchema = z.object({
-  email: z.string().trim().toLowerCase().pipe(z.string().email()),
+  email: emailSchema,
 })
 
 const RefreshBodySchema = z.object({
@@ -257,6 +260,7 @@ export class AuthController {
       this.userRepo,
       this.refreshTokenRepo,
       new JwtAdapter(request.server),
+      new GoogleTokenVerifierAdapter(),
     )
     try {
       const { isNew, ...tokens } = await useCase.execute(body)

@@ -29,6 +29,11 @@ export class SwipeRepository implements ISwipeRepository {
     })
   }
 
+  async findSwipe(candidateId: string, jobId: string): Promise<Swipe | null> {
+    const row = await prisma.swipe.findUnique({ where: { candidateId_jobId: { candidateId, jobId } } })
+    return row ? this.toSwipeDomain(row) : null
+  }
+
   async findJobById(id: string): Promise<Job | null> {
     // Direct Prisma call — NEVER import JobRepository (ARCH-04 module isolation)
     const row = await prisma.job.findUnique({ where: { id } })
@@ -61,7 +66,7 @@ export class SwipeRepository implements ISwipeRepository {
         expiresAt: { gt: new Date() },
         swipes: { none: { candidateId } },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], // id desempata: o cursor precisa de uma ordem total
       take: limit + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     })
@@ -76,9 +81,11 @@ export class SwipeRepository implements ISwipeRepository {
     })
   }
 
-  async findSwipesByJobId(jobId: string): Promise<SwipeWithCandidateInfo[]> {
+  async findSwipesByJobId(jobId: string, limit: number): Promise<SwipeWithCandidateInfo[]> {
     const rows = await prisma.swipe.findMany({
       where: { jobId },
+      orderBy: { swipedAt: 'desc' },
+      take: limit,
       include: {
         candidate: {
           include: {

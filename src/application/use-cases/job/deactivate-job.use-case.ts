@@ -11,6 +11,6 @@ export class DeactivateJobUseCase {
     const job = await this.repo.findById(jobId)
     if (!job) throw new DomainError('Job not found', 'NOT_FOUND', 404)
     if (job.recruiterId !== profile.id) throw new DomainError('Forbidden', 'FORBIDDEN', 403)
-    return this.repo.update(jobId, { isActive: false })
+    return this.repo.update(jobId, { isActive: false, deactivationReason: 'MANUAL' })
   }
 }

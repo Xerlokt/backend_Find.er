@@ -24,7 +24,7 @@ const makeVerifRepo = (current: EmailVerification | null = null) =>
   ({
     upsert: jest.fn().mockResolvedValue(undefined),
     findByUserId: jest.fn().mockResolvedValue(current),
-    incrementAttempts: jest.fn().mockResolvedValue(undefined),
+    consumeAttempt: jest.fn().mockResolvedValue(true),
     deleteByUserId: jest.fn().mockResolvedValue(undefined),
   }) as jest.Mocked<IEmailVerificationRepository>
 
@@ -111,7 +111,7 @@ describe('VerifyEmailUseCase', () => {
       code: 'INVALID_CODE',
       statusCode: 400,
     })
-    expect(repo.incrementAttempts).toHaveBeenCalledWith('u1')
+    expect(repo.consumeAttempt).toHaveBeenCalledWith('u1', 5)
     expect(users.markEmailVerified).not.toHaveBeenCalled()
   })
 
@@ -129,12 +129,24 @@ describe('VerifyEmailUseCase', () => {
     })
   })
 
-  it('5 tentativas erradas: 429 TOO_MANY_ATTEMPTS mesmo com o código certo', async () => {
+  it('sem tentativas restantes (consumo atômico recusado): 429 TOO_MANY_ATTEMPTS mesmo com o código certo', async () => {
     const repo = makeVerifRepo(record({ attempts: 5 }))
-    await expect(new VerifyEmailUseCase(makeUserRepo(), repo, makeRefresh(), makeToken()).execute('u1', '123456')).rejects.toMatchObject({
+    repo.consumeAttempt.mockResolvedValue(false)
+    const users = makeUserRepo()
+    await expect(new VerifyEmailUseCase(users, repo, makeRefresh(), makeToken()).execute('u1', '123456')).rejects.toMatchObject({
       code: 'TOO_MANY_ATTEMPTS',
       statusCode: 429,
     })
+  })
+
+  it('a tentativa é consumida ANTES de comparar o código (requisições paralelas não furam o limite)', async () => {
+    const order: string[] = []
+    const repo = makeVerifRepo(record())
+    repo.consumeAttempt.mockImplementation(async () => { order.push('consume'); return true })
+    const users = makeUserRepo()
+    users.markEmailVerified.mockImplementation(async () => { order.push('verified') })
+    await new VerifyEmailUseCase(users, repo, makeRefresh(), makeToken()).execute('u1', '123456')
+    expect(order).toEqual(['consume', 'verified'])
   })
 
   it('já verificado: só reemite tokens', async () => {

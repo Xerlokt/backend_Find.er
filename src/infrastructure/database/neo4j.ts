@@ -1,6 +1,6 @@
 import neo4j, { Driver } from 'neo4j-driver'
 
-let driver: Driver
+let driver: Driver | null = null
 
 export function getNeo4jDriver(): Driver {
   if (!driver) {
@@ -16,7 +16,8 @@ export function getNeo4jDriver(): Driver {
 }
 
 export async function closeNeo4j(): Promise<void> {
-  if (driver) {
-    await driver.close()
-  }
+  // idempotente: zera a variável antes de fechar; o próximo getNeo4jDriver() recria o driver sob demanda
+  const current = driver
+  driver = null
+  if (current) await current.close()
 }

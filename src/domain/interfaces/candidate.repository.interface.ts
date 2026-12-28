@@ -29,4 +29,9 @@ export interface ICandidateRepository {
   ): Promise<CandidateProfile>
   findByUserId(userId: string): Promise<CandidateProfile | null>
   getMetrics(candidateId: string, since: Date): Promise<CandidateMetricsData>
+  /**
+   * Ids das vagas cujo ranking pode conter este candidato: as que ele swipou e as das profissões informadas
+   * (o pool de quem nunca swipou é por profissão). Devolve no máximo `limit` ids.
+   */
+  findRankingJobIdsAffectedBy(candidateId: string, professionIds: string[], limit: number): Promise<string[]>
 }

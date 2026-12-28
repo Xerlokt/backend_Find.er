@@ -18,8 +18,12 @@ export class EmailVerificationRepository implements IEmailVerificationRepository
     return prisma.emailVerification.findUnique({ where: { userId } })
   }
 
-  async incrementAttempts(userId: string): Promise<void> {
-    await prisma.emailVerification.update({ where: { userId }, data: { attempts: { increment: 1 } } })
+  async consumeAttempt(userId: string, max: number): Promise<boolean> {
+    const res = await prisma.emailVerification.updateMany({
+      where: { userId, attempts: { lt: max } },
+      data: { attempts: { increment: 1 } },
+    })
+    return res.count === 1
   }
 
   async deleteByUserId(userId: string): Promise<void> {

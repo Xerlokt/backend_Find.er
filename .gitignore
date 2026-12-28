@@ -7,3 +7,10 @@ dist/
 
 /src/generated/prisma
 uploads/
+
+# Segredos / sujeira local (nunca versionar)
+/seed-admin.*
+.claude/settings.local.json
+.claude/worktrees/
+.clone/
+errors_tests.txt

@@ -18,6 +18,8 @@ export class CandidateRepository implements ICandidateRepository {
       searchRadiusKm?: number
     },
   ): Promise<CandidateProfile> {
+    // undefined é ignorado pelo Prisma: no create vale o default do banco (searchRadiusKm=50) e no update
+    // só muda o que veio no pedido (null limpa o campo de propósito)
     const row = await prisma.candidateProfile.upsert({
       where: { userId },
       create: { userId, ...data },
@@ -50,6 +52,15 @@ export class CandidateRepository implements ICandidateRepository {
       recentSwipes,
       discDominant: disc?.dominant ?? null,
     }
+  }
+
+  async findRankingJobIdsAffectedBy(candidateId: string, professionIds: string[], limit: number): Promise<string[]> {
+    const rows = await prisma.job.findMany({
+      where: { OR: [{ swipes: { some: { candidateId } } }, { professionId: { in: professionIds } }] },
+      select: { id: true },
+      take: limit,
+    })
+    return rows.map((r) => r.id)
   }
 
   private toDomain(row: any): CandidateProfile {

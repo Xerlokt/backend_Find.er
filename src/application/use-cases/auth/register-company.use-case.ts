@@ -7,6 +7,8 @@ import { ITokenPort } from '../../ports/token.port'
 import { ICnpjLookupPort } from '../../ports/cnpj-lookup.port'
 import { DomainError } from '../../errors/domain.error'
 import { ISendEmailVerification } from './send-email-verification.use-case'
+import { canReplaceUnverified, unverifiedReplaceCutoff } from './email-code'
+import { normalizeEmail } from '../../utils/email'
 import { isValidCnpj, normalizeCnpj } from '../../../domain/cnpj'
 
 export interface RegisterCompanyInput {
@@ -33,8 +35,10 @@ export class RegisterCompanyUseCase {
     const cnpj = normalizeCnpj(input.cnpj)
     if (!isValidCnpj(cnpj)) throw new DomainError('CNPJ inválido', 'INVALID_CNPJ', 422)
 
-    const existingUser = await this.userRepo.findByEmail(input.email)
-    if (existingUser && (existingUser.emailVerifiedAt || existingUser.role === 'ADMIN')) {
+    const email = normalizeEmail(input.email)
+    const existingUser = await this.userRepo.findByEmail(email)
+    // conta verificada, ADMIN ou ainda dentro da janela de segurança não pode ser substituída
+    if (existingUser && (existingUser.role === 'ADMIN' || !canReplaceUnverified(existingUser))) {
       throw new DomainError('Email already in use', 'CONFLICT', 409)
     }
     if (await this.companyRepo.hasVerifiedOwner(cnpj)) {
@@ -48,16 +52,16 @@ export class RegisterCompanyUseCase {
     }
 
     // contas que nunca verificaram o email (email errado, cadastro abandonado) não seguram email nem CNPJ
-    if (existingUser && !(await this.userRepo.deleteUnverifiedByEmail(input.email))) {
+    if (existingUser && !(await this.userRepo.deleteUnverifiedByEmail(email, unverifiedReplaceCutoff()))) {
       throw new DomainError('Email already in use', 'CONFLICT', 409)
     }
-    if (!(await this.companyRepo.removeUnverifiedByCnpj(cnpj))) {
+    if (!(await this.companyRepo.removeUnverifiedByCnpj(cnpj, unverifiedReplaceCutoff()))) {
       throw new DomainError('Já existe uma conta para este CNPJ', 'CNPJ_ALREADY_REGISTERED', 409)
     }
 
     const passwordHash = await this.hash.hash(input.password)
     const { user } = await this.companyRepo.createWithRecruiter({
-      email: input.email,
+      email,
       passwordHash,
       company: {
         name: info.tradeName ?? info.legalName,

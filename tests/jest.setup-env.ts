@@ -8,3 +8,10 @@ process.env.DATABASE_URL = process.env.DATABASE_URL_TEST!
 if (!process.env.REDIS_URL_TEST) {
   process.env.REDIS_URL_TEST = 'redis://localhost:6380'
 }
+
+// Neo4j de TESTE (docker compose: neo4j_test, porta 7688). Os testes de recomendação apagam o grafo inteiro,
+// então nunca podem usar o Neo4j de dev (7687).
+process.env.NEO4J_URI_TEST = process.env.NEO4J_URI_TEST ?? 'bolt://localhost:7688'
+process.env.NEO4J_URI = process.env.NEO4J_URI_TEST
+process.env.NEO4J_USER = process.env.NEO4J_USER_TEST ?? 'neo4j'
+process.env.NEO4J_PASSWORD = process.env.NEO4J_PASSWORD_TEST ?? 'jobtinder_test'

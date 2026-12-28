@@ -1,12 +1,10 @@
 import { randomBytes } from 'crypto'
-import { OAuth2Client } from 'google-auth-library'
 import { IUserRepository } from '../../../domain/interfaces/user.repository.interface'
 import { IRefreshTokenRepository } from '../../../domain/interfaces/refresh-token.repository.interface'
 import { ITokenPort } from '../../ports/token.port'
+import { IGoogleTokenVerifier } from '../../ports/google-token-verifier.port'
 import { DomainError } from '../../errors/domain.error'
-
-// OAuth2Client stays in use case for Phase 10 — no IGoogleAuthPort port yet (deferred)
-const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID)
+import { normalizeEmail } from '../../utils/email'
 
 interface LoginWithGoogleInput {
   idToken: string
@@ -18,22 +16,19 @@ export class LoginWithGoogleUseCase {
     private readonly userRepo: IUserRepository,
     private readonly refreshTokenRepo: IRefreshTokenRepository,
     private readonly token: ITokenPort,
+    private readonly googleVerifier: IGoogleTokenVerifier,
   ) {}
 
   async execute(input: LoginWithGoogleInput): Promise<{ accessToken: string; refreshToken: string; isNew: boolean }> {
     let googlePayload: { sub: string; email: string; picture?: string }
 
     try {
-      const ticket = await googleClient.verifyIdToken({
-        idToken: input.idToken,
-        audience: process.env.GOOGLE_CLIENT_ID,
-      })
-      const payload = ticket.getPayload()!
-      googlePayload = {
-        sub: payload.sub,
-        email: payload.email!,
-        picture: payload.picture,
+      const payload = await this.googleVerifier.verify(input.idToken)
+      // Só confia no email se o Google o marcou como verificado; senão dá para vincular conta alheia
+      if (!payload.email || payload.email_verified !== true) {
+        throw new Error('Google email not verified')
       }
+      googlePayload = { sub: payload.sub, email: normalizeEmail(payload.email), picture: payload.picture }
     } catch {
       throw new DomainError('Invalid Google token', 'INVALID_CREDENTIALS', 401)
     }

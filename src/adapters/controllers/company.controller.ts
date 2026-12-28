@@ -5,10 +5,11 @@ import { GetCompanyUseCase } from '../../application/use-cases/company/get-compa
 import { AdjustCompanyCreditsUseCase } from '../../application/use-cases/company/adjust-company-credits.use-case'
 import { CompanyRepository } from '../repositories/company.repository'
 import { DomainError } from '../../application/errors/domain.error'
+import { httpUrlSchema } from './http-url.schema'
 
 const CreateCompanySchema = z.object({
   name: z.string().min(1).max(150),
-  logoUrl: z.string().url().optional(),
+  logoUrl: httpUrlSchema.optional(),
   description: z.string().max(1000).optional(),
 })
 

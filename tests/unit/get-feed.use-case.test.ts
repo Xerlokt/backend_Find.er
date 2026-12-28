@@ -8,6 +8,7 @@ const makeSwipeRepo = (): jest.Mocked<ISwipeRepository> => ({
   findCandidateProfileByUserId: jest.fn(),
   findJobById: jest.fn(),
   createSwipe: jest.fn(),
+  findSwipe: jest.fn(),
   findSwipesByJobId: jest.fn(),
   findCandidatePoolForJob: jest.fn(),
   findRecruiterProfileByUserId: jest.fn(),
@@ -129,6 +130,21 @@ describe('GetFeedUseCase', () => {
     expect(cache.set).toHaveBeenCalledWith('feed:cand-1', expect.any(String), 60)
     expect(result).toMatchObject({ data: expect.any(Array) })
     expect(result).toHaveProperty('nextCursor')
+  })
+
+  it('Neo4j fora do ar: o feed responde com fitScore 0 e NÃO grava cache', async () => {
+    const repo = makeSwipeRepo()
+    const rec = makeRecRepo()
+    const cache = makeCache()
+    repo.findCandidateProfileByUserId.mockResolvedValue(candidateProfile as any)
+    repo.findFeedJobs.mockResolvedValue([jobItem, { ...jobItem, id: 'job-2' }] as any)
+    rec.computeFitScore.mockResolvedValueOnce(70).mockRejectedValueOnce(new Error('neo4j down'))
+    jest.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    const result = await new GetFeedUseCase(repo, rec, cache, makeWeightsRepo()).execute('user-1', undefined, 20)
+
+    expect(result.data.map((j: any) => j.fitScore)).toEqual([70, 0])
+    expect(cache.set).not.toHaveBeenCalled()
   })
 
   it('skips cache.get and cache.set when cursor is provided (paginated request)', async () => {

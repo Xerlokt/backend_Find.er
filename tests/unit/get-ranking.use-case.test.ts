@@ -1,4 +1,4 @@
-import { GetRankingUseCase, censorProfile, buildFitReasons, type CensoredProfile, type FullProfile } from '../../src/application/use-cases/swipe/get-ranking.use-case'
+import { GetRankingUseCase, MAX_RANKING_SWIPES, censorProfile, buildFitReasons, type CensoredProfile, type FullProfile } from '../../src/application/use-cases/swipe/get-ranking.use-case'
 import type { ISwipeRepository } from '../../src/domain/interfaces/swipe.repository.interface'
 import type { IRecommendationRepository } from '../../src/domain/interfaces/recommendation.repository.interface'
 import type { ICachePort } from '../../src/application/ports/cache.port'
@@ -7,6 +7,7 @@ const makeSwipeRepo = (): jest.Mocked<ISwipeRepository> => ({
   findCandidateProfileByUserId: jest.fn(),
   findJobById: jest.fn(),
   createSwipe: jest.fn(),
+  findSwipe: jest.fn(),
   findSwipesByJobId: jest.fn(),
   findCandidatePoolForJob: jest.fn().mockResolvedValue([]),
   findRecruiterProfileByUserId: jest.fn(),
@@ -152,7 +153,7 @@ describe('GetRankingUseCase', () => {
     const uc = new GetRankingUseCase(repo, rec, cache)
     const result = await uc.execute('user-1', 'job-1')
 
-    expect(repo.findSwipesByJobId).toHaveBeenCalledWith('job-1')
+    expect(repo.findSwipesByJobId).toHaveBeenCalledWith('job-1', MAX_RANKING_SWIPES)
     expect(rec.computeFitScore).toHaveBeenCalled()
     expect(cache.set).toHaveBeenCalledWith('ranking:job-1', expect.any(String), 30)
     expect(result).toEqual(expect.arrayContaining([expect.objectContaining({ candidateId: 'cand-1', rank: 1 })]))
@@ -495,5 +496,51 @@ describe('censorProfile — no swipe', () => {
     const job = { requiredSkills: ['nodejs'], salaryMin: null, salaryMax: null, professionId: 'backend-dev' }
     expect((censorProfile({ direction: null, candidate: cand }, job, false) as any).name).toBeNull()
     expect((censorProfile({ direction: null, candidate: cand }, job, true) as any).name).toBe('Alice')
+  })
+
+  describe('privacidade, limite e resiliência', () => {
+    const swipeOf = (id: string, direction: 'LIKE' | 'DISLIKE', over: object = {}) => ({
+      id: `s-${id}`, candidateId: id, jobId: 'job-1', direction, swipedAt: new Date(),
+      candidate: { ...candidateProfile, id, ...over },
+    })
+    const setup = (swipes: any[]) => {
+      const repo = makeSwipeRepo(); const rec = makeRecRepo(); const cache = makeCache()
+      repo.findRecruiterProfileByUserId.mockResolvedValue(recruiterProfile as any)
+      repo.findJobById.mockResolvedValue({ ...jobItem, lat: -23.55, lng: -46.63 } as any)
+      repo.findSwipesByJobId.mockResolvedValue(swipes as any)
+      repo.findUnlocksByJobAndCompany.mockResolvedValue(new Set<string>())
+      rec.computeFitScore.mockResolvedValue(80)
+      return { repo, rec, cache }
+    }
+
+    it('candidato BLOQUEADO recebe distanceKm em faixas de 10km (não a distância exata); revelado mantém a exata', async () => {
+      // ~12.3km ao norte do job
+      const near = { lat: -23.55 + 0.1106, lng: -46.63 }
+      const { repo, rec, cache } = setup([
+        swipeOf('locked', 'DISLIKE', near),
+        swipeOf('liked', 'LIKE', near),
+      ])
+      const result = await new GetRankingUseCase(repo, rec, cache).execute('user-1', 'job-1')
+      const locked = result.find((r: any) => r.status === 'LOCKED')
+      const liked = result.find((r: any) => r.status === 'REVEALED')
+      expect(locked.distanceKm).toBe(20)
+      expect(liked.distanceKm).toBe(12)
+    })
+
+    it('pede ao repositório no máximo MAX_RANKING_SWIPES swipes', async () => {
+      const { repo, rec, cache } = setup([])
+      await new GetRankingUseCase(repo, rec, cache).execute('user-1', 'job-1')
+      expect(repo.findSwipesByJobId).toHaveBeenCalledWith('job-1', MAX_RANKING_SWIPES)
+    })
+
+    it('se o Neo4j falhar para um candidato, o ranking responde (fitScore 0) e NÃO grava cache', async () => {
+      const { repo, rec, cache } = setup([swipeOf('a', 'LIKE'), swipeOf('b', 'LIKE')])
+      rec.computeFitScore.mockResolvedValueOnce(90).mockRejectedValueOnce(new Error('neo4j down'))
+      jest.spyOn(console, 'error').mockImplementation(() => undefined)
+      const result = await new GetRankingUseCase(repo, rec, cache).execute('user-1', 'job-1')
+      expect(result).toHaveLength(2)
+      expect(result.map((r: any) => r.fitScore).sort()).toEqual([0, 90])
+      expect(cache.set).not.toHaveBeenCalled()
+    })
   })
 })

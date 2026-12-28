@@ -20,6 +20,11 @@ export class ChatService implements IChatPort {
     return { chatId: chat.id }
   }
 
+  async findChatId(candidateId: string, companyId: string, jobId: string): Promise<string | null> {
+    const chat = await this.repo.findByKey(candidateId, companyId, jobId)
+    return chat?.id ?? null
+  }
+
   async sendMessage(
     chatId: string,
     senderId: string,

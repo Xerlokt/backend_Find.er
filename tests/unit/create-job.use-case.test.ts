@@ -40,3 +40,49 @@ describe('CreateJobUseCase', () => {
     expect(result).toMatchObject({ id: 'job-1' })
   })
 })
+
+describe('CreateJobUseCase — validação semântica (422)', () => {
+  const setup = () => {
+    const repo = makeRepo()
+    repo.findRecruiterProfileByUserId.mockResolvedValue({ id: 'rec-1', companyId: 'comp-1' } as any)
+    repo.create.mockResolvedValue({ id: 'job-1' } as any)
+    return { repo, uc: new CreateJobUseCase(repo) }
+  }
+
+  it('salaryMin > salaryMax -> 422 INVALID_SALARY_RANGE e não cria', async () => {
+    const { repo, uc } = setup()
+    await expect(uc.execute('u', { ...baseJobInput, salaryMin: 9000, salaryMax: 5000 })).rejects.toMatchObject({
+      code: 'INVALID_SALARY_RANGE',
+      statusCode: 422,
+    })
+    expect(repo.create).not.toHaveBeenCalled()
+  })
+
+  it('salaryMin == salaryMax é aceito', async () => {
+    const { uc } = setup()
+    await expect(uc.execute('u', { ...baseJobInput, salaryMin: 5000, salaryMax: 5000 })).resolves.toBeDefined()
+  })
+
+  it('expiresAt no passado -> 422 INVALID_EXPIRES_AT', async () => {
+    const { repo, uc } = setup()
+    await expect(uc.execute('u', { ...baseJobInput, expiresAt: new Date(Date.now() - 1000) })).rejects.toMatchObject({
+      code: 'INVALID_EXPIRES_AT',
+      statusCode: 422,
+    })
+    expect(repo.create).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['só lat', { lat: -23.5 }],
+    ['só lng', { lng: -46.6 }],
+  ])('%s -> 422 INVALID_LOCATION', async (_n, loc) => {
+    const { repo, uc } = setup()
+    await expect(uc.execute('u', { ...baseJobInput, ...loc })).rejects.toMatchObject({ code: 'INVALID_LOCATION', statusCode: 422 })
+    expect(repo.create).not.toHaveBeenCalled()
+  })
+
+  it('lat e lng juntos são aceitos', async () => {
+    const { uc } = setup()
+    await expect(uc.execute('u', { ...baseJobInput, lat: -23.5, lng: -46.6 })).resolves.toBeDefined()
+  })
+})

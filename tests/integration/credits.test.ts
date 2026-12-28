@@ -1,7 +1,7 @@
 import '../helpers/setup'
 import { buildApp } from '../../src/app'
 import supertest from 'supertest'
-import { createUser, createCompany, createJob, createCandidate, createSwipe, createUnlock } from '../helpers/factories'
+import { createUser, createCompany, createJob, createCandidate, createSwipe, createUnlock, createChat } from '../helpers/factories'
 import bcrypt from 'bcryptjs'
 import { encodeUnlockToken } from '../../src/application/utils/unlock-token'
 import { prisma } from '../../src/infrastructure/database/prisma'
@@ -38,7 +38,7 @@ describe('POST /jobs/:jobId/candidates/:candidateId/unlock', () => {
       await createSwipe(candProfile.id, job.id, { direction: 'DISLIKE' })
 
       const res = await supertest(app.server)
-        .post(`/jobs/${job.id}/candidates/${candProfile.id}/unlock`)
+        .post(`/jobs/${job.id}/candidates/${encodeUnlockToken(candProfile.id, job.id)}/unlock`)
         .set('Authorization', `Bearer ${recToken}`)
 
       expect(res.status).toBe(201)
@@ -63,7 +63,7 @@ describe('POST /jobs/:jobId/candidates/:candidateId/unlock', () => {
       await createSwipe(candProfile.id, job.id, { direction: 'DISLIKE' })
 
       await supertest(app.server)
-        .post(`/jobs/${job.id}/candidates/${candProfile.id}/unlock`)
+        .post(`/jobs/${job.id}/candidates/${encodeUnlockToken(candProfile.id, job.id)}/unlock`)
         .set('Authorization', `Bearer ${recToken}`)
 
       const updated = await prisma.company.findUnique({ where: { id: company.id } })
@@ -80,7 +80,7 @@ describe('POST /jobs/:jobId/candidates/:candidateId/unlock', () => {
       await createSwipe(candProfile.id, job.id, { direction: 'DISLIKE' })
 
       await supertest(app.server)
-        .post(`/jobs/${job.id}/candidates/${candProfile.id}/unlock`)
+        .post(`/jobs/${job.id}/candidates/${encodeUnlockToken(candProfile.id, job.id)}/unlock`)
         .set('Authorization', `Bearer ${recToken}`)
 
       const txn = await prisma.creditTransaction.findFirst({
@@ -101,7 +101,7 @@ describe('POST /jobs/:jobId/candidates/:candidateId/unlock', () => {
       await createSwipe(candProfile.id, job.id, { direction: 'DISLIKE' })
 
       const res = await supertest(app.server)
-        .post(`/jobs/${job.id}/candidates/${candProfile.id}/unlock`)
+        .post(`/jobs/${job.id}/candidates/${encodeUnlockToken(candProfile.id, job.id)}/unlock`)
         .set('Authorization', `Bearer ${recToken}`)
 
       expect(res.status).toBe(201)
@@ -134,7 +134,7 @@ describe('POST /jobs/:jobId/candidates/:candidateId/unlock', () => {
       await createSwipe(candProfile.id, job.id, { direction: 'DISLIKE' })
 
       const res = await supertest(app.server)
-        .post(`/jobs/${job.id}/candidates/${candProfile.id}/unlock`)
+        .post(`/jobs/${job.id}/candidates/${encodeUnlockToken(candProfile.id, job.id)}/unlock`)
         .set('Authorization', `Bearer ${candToken}`)
 
       expect(res.status).toBe(403)
@@ -154,7 +154,7 @@ describe('POST /jobs/:jobId/candidates/:candidateId/unlock', () => {
       await createSwipe(candProfile.id, job.id, { direction: 'DISLIKE' })
 
       const res = await supertest(app.server)
-        .post(`/jobs/${job.id}/candidates/${candProfile.id}/unlock`)
+        .post(`/jobs/${job.id}/candidates/${encodeUnlockToken(candProfile.id, job.id)}/unlock`)
         .set('Authorization', `Bearer ${otherToken}`)
 
       expect(res.status).toBe(403)
@@ -201,7 +201,7 @@ describe('POST /jobs/:jobId/candidates/:candidateId/unlock', () => {
       await createSwipe(candProfile.id, job.id, { direction: 'LIKE' })
 
       const res = await supertest(app.server)
-        .post(`/jobs/${job.id}/candidates/${candProfile.id}/unlock`)
+        .post(`/jobs/${job.id}/candidates/${encodeUnlockToken(candProfile.id, job.id)}/unlock`)
         .set('Authorization', `Bearer ${recToken}`)
 
       expect(res.status).toBe(422)
@@ -217,7 +217,7 @@ describe('POST /jobs/:jobId/candidates/:candidateId/unlock', () => {
       await createSwipe(candProfile.id, job.id, { direction: 'DISLIKE' })
 
       const res = await supertest(app.server)
-        .post(`/jobs/${job.id}/candidates/${candProfile.id}/unlock`)
+        .post(`/jobs/${job.id}/candidates/${encodeUnlockToken(candProfile.id, job.id)}/unlock`)
         .set('Authorization', `Bearer ${recToken}`)
 
       expect(res.status).toBe(402)
@@ -232,9 +232,11 @@ describe('POST /jobs/:jobId/candidates/:candidateId/unlock', () => {
       const { profile: candProfile } = await createCandidate()
       await createSwipe(candProfile.id, job.id, { direction: 'DISLIKE' })
       await createUnlock(company.id, candProfile.id, job.id)
+      // desbloqueio COMPLETO = unlock + chat (sem chat, a chamada recupera o chat em vez de dar 409)
+      await createChat(candProfile.id, job.id, company.id, { initiatedBy: 'CREDIT' })
 
       const res = await supertest(app.server)
-        .post(`/jobs/${job.id}/candidates/${candProfile.id}/unlock`)
+        .post(`/jobs/${job.id}/candidates/${encodeUnlockToken(candProfile.id, job.id)}/unlock`)
         .set('Authorization', `Bearer ${recToken}`)
 
       expect(res.status).toBe(409)

@@ -4,6 +4,7 @@ import { IRefreshTokenRepository } from '../../../domain/interfaces/refresh-toke
 import { IHashPort } from '../../ports/hash.port'
 import { ITokenPort } from '../../ports/token.port'
 import { DomainError } from '../../errors/domain.error'
+import { normalizeEmail } from '../../utils/email'
 
 // Generated via: bcryptjs.hashSync('__dummy__', 12)
 // Timing safety: bcrypt.compare always runs a full comparison even when user not found
@@ -23,7 +24,7 @@ export class LoginUseCase {
   ) {}
 
   async execute(input: LoginInput): Promise<{ accessToken: string; refreshToken: string }> {
-    const user = await this.userRepo.findByEmail(input.email)
+    const user = await this.userRepo.findByEmail(normalizeEmail(input.email))
 
     // Timing-safe: always run compare even when user not found (prevents timing oracle attack)
     const passwordMatch = await this.hash.compare(

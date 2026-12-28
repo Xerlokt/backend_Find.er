@@ -157,6 +157,34 @@ describe('GET /jobs/feed', () => {
     await app.close()
   })
 
+  it('paginação por cursor não duplica nem pula vagas criadas no mesmo instante (desempate por id)', async () => {
+    const app = await buildApp({ testing: true })
+    await app.ready()
+    const company = await createCompany()
+    const { token } = await createCandidateWithProfile(app, 'feed-ties')
+    const { profile: recruiterProfile } = await createRecruiterWithProfile(app, company.id, 'feed-ties-rec')
+    const same = new Date()
+    const jobs = await Promise.all([1, 2, 3, 4, 5].map(() => createJob(company.id, recruiterProfile.id)))
+    await prisma.job.updateMany({ where: { id: { in: jobs.map((j) => j.id) } }, data: { createdAt: same } })
+
+    const seen: string[] = []
+    let cursor: string | null = null
+    for (let page = 0; page < 10; page++) {
+      const res: any = await supertest(app.server)
+        .get('/jobs/feed')
+        .query({ limit: 2, ...(cursor ? { cursor } : {}) })
+        .set('Authorization', `Bearer ${token}`)
+      expect(res.status).toBe(200)
+      seen.push(...res.body.data.map((j: { id: string }) => j.id))
+      cursor = res.body.nextCursor
+      if (!cursor) break
+    }
+
+    expect(new Set(seen).size).toBe(seen.length) // sem duplicadas
+    for (const j of jobs) expect(seen).toContain(j.id) // sem puladas
+    await app.close()
+  })
+
   it('exclui vagas já swipadas pelo candidato', async () => {
     const app = await buildApp({ testing: true })
     await app.ready()

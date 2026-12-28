@@ -1,42 +1,16 @@
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import type { WebSocket } from '@fastify/websocket'
-import { authenticate } from '../plugins/authenticate.hook'
+import { authenticate, authenticateWebSocket } from '../plugins/authenticate.hook'
+import { ConnectionRegistry } from '../chat-connections'
 import { requireRole } from '../plugins/require-role.hook'
 import { DomainError } from '../../../application/errors/domain.error'
 import type { IChatPort } from '../../../application/ports/chat.port'
 import type { IChatRepository } from '../../../domain/interfaces/chat.repository.interface'
 import { ChatController } from '../../../adapters/controllers/chat.controller'
 
-// In-memory connection store — module-level singleton (D-10)
-// Map<chatId, Set<WebSocket>>
-const connections = new Map<string, Set<WebSocket>>()
-
-function addConnection(chatId: string, socket: WebSocket): void {
-  if (!connections.has(chatId)) {
-    connections.set(chatId, new Set())
-  }
-  connections.get(chatId)!.add(socket)
-}
-
-function removeConnection(chatId: string, socket: WebSocket): void {
-  const room = connections.get(chatId)
-  if (room) {
-    room.delete(socket)
-    if (room.size === 0) connections.delete(chatId) // Prevent memory leak (RESEARCH Pitfall 4)
-  }
-}
-
-function broadcast(chatId: string, message: object): void {
-  const room = connections.get(chatId)
-  if (!room) return
-  const json = JSON.stringify(message)
-  for (const socket of room) {
-    if (socket.readyState === socket.OPEN) {
-      socket.send(json)
-    }
-  }
-}
+// Conexões em memória por chat (D-10)
+const registry = new ConnectionRegistry()
 
 // Zod schemas
 const ChatIdParamsSchema = z.object({ chatId: z.string().uuid() })
@@ -81,9 +55,14 @@ export async function chatRoutes(
   // GET /chats/:chatId/ws — WebSocket upgrade (D-08, D-09, D-10, D-11)
   app.get('/:chatId/ws', {
     websocket: true,
-    preHandler: [authenticate], // JWT verify BEFORE upgrade; participant check is in handler body (D-09)
+    preHandler: [authenticateWebSocket], // JWT verify BEFORE upgrade (header ou ?token=); participant check is in handler body (D-09)
   }, async (socket: WebSocket, request) => {
     const { chatId } = ChatIdParamsSchema.parse(request.params)
+
+    // Limpeza registrada ANTES de qualquer await: se o socket fechar durante a verificação, nada vaza
+    const cleanup = () => registry.remove(chatId, socket)
+    socket.on('close', cleanup)
+    socket.on('error', cleanup)
 
     // Buffer pending messages FIRST (synchronous) — prevents dropping messages
     // that arrive while async participant check is running (RESEARCH Pitfall 2)
@@ -97,7 +76,9 @@ export async function chatRoutes(
       return
     }
 
-    addConnection(chatId, socket)
+    // fechou enquanto verificávamos: não registra um socket morto
+    if (socket.readyState !== socket.OPEN) return
+    registry.add(chatId, socket)
 
     // Real message handler: validate → persist → broadcast (D-11)
     const handleMessage = async (rawData: Buffer): Promise<void> => {
@@ -110,7 +91,7 @@ export async function chatRoutes(
       }
       try {
         const message = await service.sendMessage(chatId, request.user.id, payload.content)
-        broadcast(chatId, message) // Broadcast AFTER persist (D-11)
+        registry.broadcast(chatId, message) // Broadcast AFTER persist (D-11)
       } catch (err: unknown) {
         const code = err instanceof DomainError ? err.code : 'SEND_ERROR'
         socket.send(JSON.stringify({ error: code }))
@@ -121,8 +102,5 @@ export async function chatRoutes(
     socket.removeAllListeners('message')
     socket.on('message', handleMessage)
     for (const data of pending) await handleMessage(data)
-
-    socket.on('close', () => removeConnection(chatId, socket))
-    socket.on('error', () => removeConnection(chatId, socket))
   })
 }

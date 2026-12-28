@@ -1,3 +1,4 @@
+export type DeactivationReason = 'EXPIRED' | 'MANUAL'
 export type Modality = 'REMOTE' | 'HYBRID' | 'IN_PERSON'
 
 export interface Job {
@@ -16,5 +17,7 @@ export interface Job {
   expiresAt: Date
   isActive: boolean
   createdAt: Date
+  /** Por que está inativa: 'EXPIRED' (cron de expiração) ou 'MANUAL' (recrutador); só 'EXPIRED' reativa ao mover expiresAt. */
+  deactivationReason?: DeactivationReason | null
   discProfile?: string | null   // DISC-03: optional desired DISC profile (D/I/S/C)
 }

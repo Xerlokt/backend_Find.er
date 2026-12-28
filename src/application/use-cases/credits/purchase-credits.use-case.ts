@@ -2,6 +2,12 @@ import { ICreditRepository } from '../../../domain/interfaces/credit.repository.
 import { DomainError } from '../../errors/domain.error'
 import { findCreditPackage } from './credits.constants'
 
+// A compra simulada só é permitida fora de produção, ou em produção com opt-in explícito
+// (ALLOW_SIMULATED_PURCHASE=true, ex.: ambiente de demonstração). Lido a cada chamada.
+function simulatedPurchaseAllowed(): boolean {
+  return process.env.NODE_ENV !== 'production' || process.env.ALLOW_SIMULATED_PURCHASE === 'true'
+}
+
 /**
  * SIMULATED purchase: there is no payment gateway yet, so the "payment" is approved instantly
  * and the credits are granted right away. When a gateway exists, grant from its webhook instead.
@@ -13,6 +19,10 @@ export class PurchaseCreditsUseCase {
     userId: string,
     packageId: string,
   ): Promise<{ packageId: string; credits: number; priceCents: number; balance: number }> {
+    if (!simulatedPurchaseAllowed()) {
+      throw new DomainError('Pagamentos ainda não estão disponíveis', 'PAYMENTS_NOT_AVAILABLE', 501)
+    }
+
     const recruiter = await this.repo.findRecruiterByUserId(userId)
     if (!recruiter) throw new DomainError('Forbidden', 'FORBIDDEN', 403)
 

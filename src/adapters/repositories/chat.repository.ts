@@ -42,6 +42,13 @@ export class ChatRepository implements IChatRepository {
     return this.toDomain(row)
   }
 
+  async findByKey(candidateId: string, companyId: string, jobId: string): Promise<Chat | null> {
+    const row = await prisma.chat.findUnique({
+      where: { candidateId_companyId_jobId: { candidateId, companyId, jobId } },
+    })
+    return row ? this.toDomain(row) : null
+  }
+
   async createMessage(chatId: string, senderId: string, content: string): Promise<Message> {
     const row = await prisma.message.create({
       data: { chatId, senderId, content },

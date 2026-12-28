@@ -48,6 +48,8 @@ export class GetFeedUseCase {
     try { await this.repo.recordViews(candidate.id, data.map((j) => j.id)) } catch { /* ok */ }
 
     // FitScoreInput requires id field — construct explicitly (Pitfall 3 — old IRecommendationService did not require id)
+    // Neo4j fora do ar não derruba o feed: a vaga entra com score 0 e o resultado não é cacheado
+    let degraded = false
     const scoredData = await Promise.all(
       data.map(async (job) => ({
         ...job,
@@ -73,12 +75,16 @@ export class GetFeedUseCase {
             lng: job.lng ?? null,
           } satisfies FitScoreJobInput,
           personalWeights,  // D-13: undefined when cold-start (< 5 LIKEs), WeightSet when personalized
-        ),
+        ).catch((err: unknown) => {
+          degraded = true
+          console.error('[feed] falha ao calcular fit score', err)
+          return 0
+        }),
       })),
     )
     const result = { data: scoredData, nextCursor }
 
-    if (!cursor) {
+    if (!cursor && !degraded) {
       try { await this.cache.set(cacheKey, JSON.stringify(result), 60) } catch { /* Redis down — ok */ }
     }
     return result

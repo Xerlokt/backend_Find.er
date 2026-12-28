@@ -5,6 +5,8 @@ import { ITokenPort } from '../../ports/token.port'
 import { DomainError } from '../../errors/domain.error'
 import { ISendEmailVerification } from './send-email-verification.use-case'
 import { issueTokens } from './issue-tokens'
+import { canReplaceUnverified, unverifiedReplaceCutoff } from './email-code'
+import { normalizeEmail } from '../../utils/email'
 
 /** Corrige o email de uma conta ainda não verificada e manda um código novo para o endereço certo. */
 export class ChangeUnverifiedEmailUseCase {
@@ -16,7 +18,8 @@ export class ChangeUnverifiedEmailUseCase {
     private readonly sendVerification: ISendEmailVerification,
   ) {}
 
-  async execute(userId: string, newEmail: string): Promise<{ accessToken: string; refreshToken: string }> {
+  async execute(userId: string, rawEmail: string): Promise<{ accessToken: string; refreshToken: string }> {
+    const newEmail = normalizeEmail(rawEmail)
     const user = await this.userRepo.findById(userId)
     if (!user) throw new DomainError('User not found', 'UNAUTHORIZED', 401)
     if (user.emailVerifiedAt) throw new DomainError('Email já verificado', 'ALREADY_VERIFIED', 409)
@@ -24,8 +27,9 @@ export class ChangeUnverifiedEmailUseCase {
     if (newEmail !== user.email) {
       const other = await this.userRepo.findByEmail(newEmail)
       if (other && other.id !== user.id) {
-        // outra conta que nunca verificou o email não segura o endereço
-        const freed = await this.userRepo.deleteUnverifiedByEmail(newEmail)
+        // outra conta que nunca verificou o email só perde o endereço depois da janela de segurança
+        const freed =
+          canReplaceUnverified(other) && (await this.userRepo.deleteUnverifiedByEmail(newEmail, unverifiedReplaceCutoff()))
         if (!freed) throw new DomainError('Email already in use', 'CONFLICT', 409)
       }
       await this.userRepo.updateEmail(userId, newEmail)

@@ -95,7 +95,21 @@ export class RecordSwipeUseCase {
       throw new DomainError('Job not found', 'NOT_FOUND', 404)
 
     // P2002 duplicate swipe → DomainError is handled inside SwipeRepository.createSwipe
-    const swipe = await this.repo.createSwipe({ candidateId: candidate.id, jobId, direction })
+    let swipe: Swipe
+    try {
+      swipe = await this.repo.createSwipe({ candidateId: candidate.id, jobId, direction })
+    } catch (err) {
+      // Retry de um LIKE cujo chat pode ter falhado após o commit do swipe: o chat é idempotente
+      // (unique), então garante o match e devolve o chatId. Pesos EMA NÃO são recontados.
+      if (err instanceof DomainError && err.code === 'DUPLICATE_SWIPE' && direction === 'LIKE') {
+        const previous = await this.repo.findSwipe(candidate.id, jobId)
+        if (previous?.direction === 'LIKE') {
+          const { chatId } = await this.chat.createOrGetChat(candidate.id, job.companyId, jobId, 'MATCH')
+          return { ...previous, chatId }
+        }
+      }
+      throw err
+    }
 
     // SCALE-01: invalidate candidate's feed cache after swipe
     try { await this.cache.del(`feed:${candidate.id}`) } catch { /* Redis down — ok */ }

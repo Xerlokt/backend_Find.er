@@ -50,9 +50,9 @@ describe('ChangeUnverifiedEmailUseCase', () => {
 
   it('libera o email se ele pertence a outra conta nunca verificada', async () => {
     const { uc, users } = setup()
-    users.findByEmail.mockResolvedValue({ id: 'u2', emailVerifiedAt: null } as any)
+    users.findByEmail.mockResolvedValue({ id: 'u2', emailVerifiedAt: null, createdAt: new Date(Date.now() - 60 * 60_000) } as any)
     await uc.execute('u1', 'preso@x.com')
-    expect(users.deleteUnverifiedByEmail).toHaveBeenCalledWith('preso@x.com')
+    expect(users.deleteUnverifiedByEmail).toHaveBeenCalledWith('preso@x.com', expect.any(Date))
     expect(users.updateEmail).toHaveBeenCalledWith('u1', 'preso@x.com')
   })
 

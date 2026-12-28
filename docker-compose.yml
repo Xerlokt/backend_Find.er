@@ -30,6 +30,15 @@ services:
     volumes:
       - neo4j_data:/data
 
+  # Neo4j SÓ para testes: o recommendation.test.ts apaga todo o grafo (MATCH (n) DETACH DELETE n)
+  neo4j_test:
+    image: neo4j:5
+    environment:
+      NEO4J_AUTH: neo4j/jobtinder_test
+    ports:
+      - '7475:7474'
+      - '7688:7687'
+
   redis:
     image: redis:7
     ports:

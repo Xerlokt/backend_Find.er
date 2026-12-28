@@ -89,14 +89,16 @@ export class CompanyRepository implements ICompanyRepository {
     return !!company?.recruiters.some((r) => r.user.emailVerifiedAt)
   }
 
-  async removeUnverifiedByCnpj(cnpj: string): Promise<boolean> {
+  async removeUnverifiedByCnpj(cnpj: string, createdBefore: Date): Promise<boolean> {
     return prisma.$transaction(async (tx) => {
       const company = await tx.company.findUnique({
         where: { cnpj },
-        include: { recruiters: { include: { user: { select: { id: true, emailVerifiedAt: true } } } } },
+        include: { recruiters: { include: { user: { select: { id: true, emailVerifiedAt: true, createdAt: true } } } } },
       })
       if (!company) return true
       if (company.recruiters.some((r) => r.user.emailVerifiedAt)) return false
+      // janela de segurança, checada dentro da transação: cadastro recente ainda pode estar verificando o email
+      if (company.recruiters.some((r) => r.user.createdAt > createdBefore)) return false
       if ((await tx.job.count({ where: { companyId: company.id } })) > 0) return false
 
       await tx.user.deleteMany({ where: { id: { in: company.recruiters.map((r) => r.user.id) } } })

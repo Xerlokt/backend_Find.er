@@ -53,6 +53,46 @@ describe('Auth Routes — Integration', () => {
     })
   })
 
+  describe('normalização de email', () => {
+    it('cadastro com "Ana@Test.com" grava minúsculo, login com "ana@test.com" funciona e outro cadastro com outra caixa dá 409', async () => {
+      const app = await buildApp({ testing: true })
+      await app.ready()
+
+      const reg = await supertest(app.server)
+        .post('/auth/register')
+        .send({ email: '  Ana@Test.com ', password: 'password123', role: 'CANDIDATE' })
+      expect(reg.status).toBe(201)
+      const { prisma } = await import('../../src/infrastructure/database/prisma')
+      expect((await prisma.user.findMany()).map((u) => u.email)).toEqual(['ana@test.com'])
+
+      const login = await supertest(app.server).post('/auth/login').send({ email: 'ana@test.com', password: 'password123' })
+      expect(login.status).toBe(200)
+      const loginUpper = await supertest(app.server).post('/auth/login').send({ email: 'ANA@TEST.COM', password: 'password123' })
+      expect(loginUpper.status).toBe(200)
+
+      const dup = await supertest(app.server)
+        .post('/auth/register')
+        .send({ email: 'ANA@test.com', password: 'password123', role: 'CANDIDATE' })
+      expect(dup.status).toBe(409)
+      await app.close()
+    })
+
+    it('conta legada com maiúsculas no banco continua acessível (login) e bloqueia cadastro com outra caixa', async () => {
+      const app = await buildApp({ testing: true })
+      await app.ready()
+      const { prisma } = await import('../../src/infrastructure/database/prisma')
+      await prisma.user.create({
+        data: { email: 'Legado@Test.com', role: 'CANDIDATE', emailVerifiedAt: new Date(), passwordHash: await bcrypt.hash('password123', 12) },
+      })
+
+      const login = await supertest(app.server).post('/auth/login').send({ email: 'legado@test.com', password: 'password123' })
+      expect(login.status).toBe(200)
+      const dup = await supertest(app.server).post('/auth/register').send({ email: 'legado@test.com', password: 'password123', role: 'CANDIDATE' })
+      expect(dup.status).toBe(409)
+      await app.close()
+    })
+  })
+
   // ── POST /auth/login ──────────────────────────────────────────────────
 
   describe('POST /auth/login', () => {
@@ -215,6 +255,7 @@ describe('POST /auth/google', () => {
           getPayload: () => ({
             sub: 'google-uid-123',
             email: 'googleuser@example.com',
+            email_verified: true,
             name: 'Google Test User',
             picture: undefined,
           }),

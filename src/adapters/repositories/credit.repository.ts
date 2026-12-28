@@ -93,18 +93,19 @@ export class CreditRepository implements ICreditRepository {
     creditsCost: number,
   ): Promise<UnlockResult> {
     return prisma.$transaction(async (tx) => {
-      // Read inside the transaction — in-transaction credit check is REQUIRED for TOCTOU protection.
-      // Concurrent requests cannot change the balance between check and update.
-      const company = await tx.company.findUnique({ where: { id: companyId } })
-      if (!company) throw new DomainError('Company not found', 'NOT_FOUND', 404)
-      if (company.credits < creditsCost) {
-        throw new DomainError('Insufficient credits', 'INSUFFICIENT_CREDITS', 402)
-      }
-
-      await tx.company.update({
-        where: { id: companyId },
+      // Débito condicional ATÔMICO: o UPDATE só afeta a linha se ainda houver saldo (credits >= custo).
+      // O Postgres trava a linha no UPDATE, então dois desbloqueios concorrentes são serializados e o
+      // saldo nunca fica negativo (ler o saldo e depois decrementar deixaria ambos passarem).
+      const debited = await tx.company.updateMany({
+        where: { id: companyId, credits: { gte: creditsCost } },
         data: { credits: { decrement: creditsCost } },
       })
+      if (debited.count !== 1) {
+        // Não debitou: ou a empresa não existe, ou o saldo é insuficiente
+        const exists = await tx.company.findUnique({ where: { id: companyId }, select: { id: true } })
+        if (!exists) throw new DomainError('Company not found', 'NOT_FOUND', 404)
+        throw new DomainError('Insufficient credits', 'INSUFFICIENT_CREDITS', 402)
+      }
 
       try {
         const unlock = await tx.unlock.create({

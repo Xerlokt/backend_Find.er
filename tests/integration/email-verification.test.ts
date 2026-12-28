@@ -156,14 +156,39 @@ describe('Email verification — Integration', () => {
     await app.close()
   })
 
-  it('recadastro com email nunca verificado substitui a conta antiga', async () => {
+  it('recadastro com email nunca verificado: 409 dentro da janela de segurança, substitui depois dela', async () => {
     const { mailer } = fakeMailer()
     const app = await buildApp({ testing: true, mailer })
     await app.ready()
     await supertest(app.server).post('/auth/register').send({ email: 'dup@example.com', password: 'password123', role: 'CANDIDATE' })
+
+    // dentro da janela (conta criada agora): quem tenta o mesmo email NÃO derruba a conta original
+    const blocked = await supertest(app.server).post('/auth/register').send({ email: 'dup@example.com', password: 'outrasenha123', role: 'CANDIDATE' })
+    expect(blocked.status).toBe(409)
+    const original = await prisma.user.findUniqueOrThrow({ where: { email: 'dup@example.com' } })
+
+    // passada a janela, a conta abandonada é substituída
+    await prisma.user.update({ where: { id: original.id }, data: { createdAt: new Date(Date.now() - 11 * 60_000) } })
     const again = await supertest(app.server).post('/auth/register').send({ email: 'dup@example.com', password: 'outrasenha123', role: 'CANDIDATE' })
     expect(again.status).toBe(201)
     expect(await prisma.user.count({ where: { email: 'dup@example.com' } })).toBe(1)
+    expect((await prisma.user.findUniqueOrThrow({ where: { email: 'dup@example.com' } })).id).not.toBe(original.id)
     await app.close()
+  })
+})
+
+describe('EmailVerificationRepository.consumeAttempt — atomicidade', () => {
+  it('20 tentativas paralelas: exatamente 5 são aceitas (limite não é furado)', async () => {
+    const { prisma } = await import('../../src/infrastructure/database/prisma')
+    const { EmailVerificationRepository } = await import('../../src/adapters/repositories/email-verification.repository')
+    const { createUser } = await import('../helpers/factories')
+    const user = await createUser({ email: `atomic-${Date.now()}@test.com`, role: 'CANDIDATE' })
+    const repo = new EmailVerificationRepository()
+    await repo.upsert({ userId: user.id, codeHash: 'x', expiresAt: new Date(Date.now() + 60_000) })
+
+    const results = await Promise.all(Array.from({ length: 20 }, () => repo.consumeAttempt(user.id, 5)))
+
+    expect(results.filter(Boolean)).toHaveLength(5)
+    expect((await prisma.emailVerification.findUnique({ where: { userId: user.id } }))!.attempts).toBe(5)
   })
 })

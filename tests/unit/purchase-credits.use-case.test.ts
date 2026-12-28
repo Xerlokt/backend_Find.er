@@ -58,6 +58,40 @@ describe('PurchaseCreditsUseCase (simulated payment)', () => {
   })
 })
 
+describe('PurchaseCreditsUseCase (bloqueio em produção)', () => {
+  const envOriginal = { nodeEnv: process.env.NODE_ENV, allow: process.env.ALLOW_SIMULATED_PURCHASE }
+  afterEach(() => {
+    process.env.NODE_ENV = envOriginal.nodeEnv
+    if (envOriginal.allow === undefined) delete process.env.ALLOW_SIMULATED_PURCHASE
+    else process.env.ALLOW_SIMULATED_PURCHASE = envOriginal.allow
+  })
+
+  it('em produção sem ALLOW_SIMULATED_PURCHASE: erro PAYMENTS_NOT_AVAILABLE (501) e nada é creditado', async () => {
+    process.env.NODE_ENV = 'production'
+    delete process.env.ALLOW_SIMULATED_PURCHASE
+    const repo = makeRepo()
+    await expect(new PurchaseCreditsUseCase(repo as any).execute('user-1', CREDIT_PACKAGES[0].id))
+      .rejects.toMatchObject({ code: 'PAYMENTS_NOT_AVAILABLE', statusCode: 501 })
+    expect(repo.grantCredits).not.toHaveBeenCalled()
+  })
+
+  it('em produção com ALLOW_SIMULATED_PURCHASE=true: a compra simulada funciona', async () => {
+    process.env.NODE_ENV = 'production'
+    process.env.ALLOW_SIMULATED_PURCHASE = 'true'
+    const repo = makeRepo()
+    await new PurchaseCreditsUseCase(repo as any).execute('user-1', CREDIT_PACKAGES[0].id)
+    expect(repo.grantCredits).toHaveBeenCalled()
+  })
+
+  it('em produção, qualquer valor diferente de "true" na env continua bloqueado', async () => {
+    process.env.NODE_ENV = 'production'
+    process.env.ALLOW_SIMULATED_PURCHASE = '1'
+    const repo = makeRepo()
+    await expect(new PurchaseCreditsUseCase(repo as any).execute('user-1', CREDIT_PACKAGES[0].id))
+      .rejects.toMatchObject({ code: 'PAYMENTS_NOT_AVAILABLE' })
+  })
+})
+
 describe('GetMyTransactionsUseCase', () => {
   it('returns only the transactions of the recruiter\'s own company', async () => {
     const credits = { findRecruiterByUserId: jest.fn().mockResolvedValue(recruiter) }

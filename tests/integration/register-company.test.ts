@@ -41,6 +41,29 @@ describe('POST /auth/register-company — Integration', () => {
     await app.close()
   })
 
+  it.each(['javascript:alert(1)', 'data:text/html;base64,PHNjcmlwdD4=', 'ftp://exemplo.com/logo.png'])(
+    '400 quando logoUrl usa protocolo não http(s): %s',
+    async (logoUrl) => {
+      const lookup = lookupReturning({})
+      const app = await buildApp({ testing: true, cnpjLookup: lookup })
+      await app.ready()
+      const res = await supertest(app.server).post('/auth/register-company').send(body({ logoUrl }))
+      expect(res.status).toBe(400)
+      expect(lookup.lookup).not.toHaveBeenCalled()
+      await app.close()
+    },
+  )
+
+  it('201 aceita logoUrl https e grava na empresa', async () => {
+    const app = await buildApp({ testing: true, cnpjLookup: lookupReturning({}) })
+    await app.ready()
+    const res = await supertest(app.server).post('/auth/register-company').send(body({ logoUrl: 'https://cdn.exemplo.com/logo.png' }))
+    expect(res.status).toBe(201)
+    const company = await prisma.company.findUnique({ where: { cnpj: CNPJ } })
+    expect(company?.logoUrl).toBe('https://cdn.exemplo.com/logo.png')
+    await app.close()
+  })
+
   it('422 INVALID_CNPJ para dígito verificador errado (sem consultar a Receita)', async () => {
     const lookup = lookupReturning({})
     const app = await buildApp({ testing: true, cnpjLookup: lookup })
@@ -85,6 +108,11 @@ describe('POST /auth/register-company — Integration', () => {
     const app = await buildApp({ testing: true, cnpjLookup: lookupReturning({}) })
     await app.ready()
     await supertest(app.server).post('/auth/register-company').send(body({ email: 'errado@acme.com' }))
+    // dentro da janela de segurança o CNPJ continua preso (ele é público, qualquer um o digitaria)
+    const blocked = await supertest(app.server).post('/auth/register-company').send(body({ email: 'certo@acme.com' }))
+    expect(blocked.status).toBe(409)
+    expect(blocked.body.code).toBe('CNPJ_ALREADY_REGISTERED')
+    await prisma.user.update({ where: { email: 'errado@acme.com' }, data: { createdAt: new Date(Date.now() - 11 * 60_000) } })
     const res = await supertest(app.server).post('/auth/register-company').send(body({ email: 'certo@acme.com' }))
     expect(res.status).toBe(201)
     expect(await prisma.user.findUnique({ where: { email: 'errado@acme.com' } })).toBeNull()
@@ -93,10 +121,13 @@ describe('POST /auth/register-company — Integration', () => {
     await app.close()
   })
 
-  it('mesmo email nunca verificado pode recadastrar a empresa', async () => {
+  it('mesmo email nunca verificado: 409 dentro da janela de segurança, recadastra a empresa depois dela', async () => {
     const app = await buildApp({ testing: true, cnpjLookup: lookupReturning({}) })
     await app.ready()
     await supertest(app.server).post('/auth/register-company').send(body())
+    const blocked = await supertest(app.server).post('/auth/register-company').send(body({ password: 'novasenha123' }))
+    expect(blocked.status).toBe(409)
+    await prisma.user.update({ where: { email: 'rh@acme.com' }, data: { createdAt: new Date(Date.now() - 11 * 60_000) } })
     const res = await supertest(app.server).post('/auth/register-company').send(body({ password: 'novasenha123' }))
     expect(res.status).toBe(201)
     expect(await prisma.user.count({ where: { email: 'rh@acme.com' } })).toBe(1)

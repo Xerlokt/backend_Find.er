@@ -26,6 +26,7 @@ export interface IChatRepository {
     jobId: string,
     initiator: ChatInitiator,
   ): Promise<Chat>
+  findByKey(candidateId: string, companyId: string, jobId: string): Promise<Chat | null>
   createMessage(chatId: string, senderId: string, content: string): Promise<Message>
   findMessages(
     chatId: string,

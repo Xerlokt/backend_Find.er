@@ -24,11 +24,11 @@ export class VerifyEmailUseCase {
       if (!record || record.expiresAt.getTime() < Date.now()) {
         throw new DomainError('Código expirado', 'CODE_EXPIRED', 410)
       }
-      if (record.attempts >= MAX_ATTEMPTS) {
+      // Consome a tentativa ANTES de comparar, de forma atômica: requisições paralelas não furam o limite
+      if (!(await this.verificationRepo.consumeAttempt(userId, MAX_ATTEMPTS))) {
         throw new DomainError('Muitas tentativas. Peça um novo código', 'TOO_MANY_ATTEMPTS', 429)
       }
       if (!codesMatch(record.codeHash, userId, code)) {
-        await this.verificationRepo.incrementAttempts(userId)
         throw new DomainError('Código inválido', 'INVALID_CODE', 400)
       }
       await this.userRepo.markEmailVerified(userId)

@@ -7,6 +7,11 @@ import { encodeUnlockToken } from '../../utils/unlock-token'
 
 // Max never-swiped candidates scored per ranking (each costs a Neo4j fit computation)
 const POOL_LIMIT = 50
+// Teto de swipes avaliados por ranking (cada um custa uma consulta ao Neo4j): os mais recentes entram
+export const MAX_RANKING_SWIPES = 200
+// Distância de candidato bloqueado sai em faixas de 10km: a exata, cruzada entre vagas da mesma empresa
+// em locais diferentes, permitiria triangular onde o candidato mora
+const LOCKED_DISTANCE_BAND_KM = 10
 
 // ─── Phase 16: Recruiter Skill Preview — types and pure functions ────────────
 
@@ -153,7 +158,7 @@ export class GetRankingUseCase {
     // Step 4: Fetch all swipes for this job, plus never-swiped candidates of the same profession
     // (best-fit pool). Pool entries have direction null → always censored until liked or unlocked.
     const [swipes, pool] = await Promise.all([
-      this.repo.findSwipesByJobId(jobId),
+      this.repo.findSwipesByJobId(jobId, MAX_RANKING_SWIPES),
       this.repo.findCandidatePoolForJob(jobId, job.professionId, POOL_LIMIT),
     ])
     const entries: { candidateId: string; direction: string | null; candidate: (typeof swipes)[number]['candidate'] }[] = [
@@ -168,6 +173,8 @@ export class GetRankingUseCase {
     )
 
     // Step 6: Compute fitScore for each candidate (FitScoreInput with id — Pitfall 3)
+    // Se o Neo4j falhar para um candidato, ele entra com score 0 em vez de derrubar o ranking inteiro
+    let degraded = false
     const items = await Promise.all(
       entries.map(async (entry) => {
         const { candidate } = entry
@@ -194,14 +201,22 @@ export class GetRankingUseCase {
             lng: job.lng ?? null,
             discProfile: job.discProfile ?? null,   // DISC-03
           } satisfies FitScoreJobInput,
-        )
+        ).catch((err: unknown) => {
+          degraded = true
+          console.error('[ranking] falha ao calcular fit score', err)
+          return 0
+        })
 
         // Step 7: censorProfile() is the single code path for all reveal/conceal decisions
         const isRevealed = entry.direction === 'LIKE' || unlockedCandidateIds.has(entry.candidateId)
         const profile = censorProfile(entry, job, unlockedCandidateIds.has(entry.candidateId))
 
         // Step 8: Compute distance — returns number | null when any coordinate is null (WR-04)
-        const distanceKm: number | null = haversineKm(candidate.lat, candidate.lng, job.lat, job.lng)
+        const exactKm: number | null = haversineKm(candidate.lat, candidate.lng, job.lat, job.lng)
+        const distanceKm: number | null =
+          exactKm === null || isRevealed
+            ? exactKm
+            : Math.max(1, Math.ceil(exactKm / LOCKED_DISTANCE_BAND_KM)) * LOCKED_DISTANCE_BAND_KM
 
         // REC-03 privacy: the real candidateId only leaves the server for revealed candidates.
         // Locked ones get an opaque, job-bound unlockToken to be sent to the unlock endpoint.
@@ -230,7 +245,10 @@ export class GetRankingUseCase {
       .map((item, index) => ({ ...item, rank: index + 1 }))
 
     // SCALE-02: cache write after compute — TTL 30s
-    try { await this.cache.set(cacheKey, JSON.stringify(result), 30) } catch { /* Redis down — ok */ }
+    // resultado degradado (falha no Neo4j) não vai para o cache
+    if (!degraded) {
+      try { await this.cache.set(cacheKey, JSON.stringify(result), 30) } catch { /* Redis down — ok */ }
+    }
     return result
   }
 }

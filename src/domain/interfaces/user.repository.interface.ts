@@ -1,6 +1,7 @@
 import { User, UserRole } from '../entities/user.entity'
 
 export interface IUserRepository {
+  /** Busca sem diferenciar maiúsculas de minúsculas (contas antigas podem ter email com maiúsculas). */
   findByEmail(email: string): Promise<User | null>
   findById(id: string): Promise<User | null>
   create(data: { email: string; passwordHash: string; role: UserRole }): Promise<User>
@@ -9,9 +10,10 @@ export interface IUserRepository {
   updateEmail(id: string, email: string): Promise<void>
   /**
    * Apaga a conta com esse email se ela nunca verificou o email (e não é ADMIN), junto com a empresa
-   * que ficaria sem recrutadores. Devolve true se apagou algo.
+   * que ficaria sem recrutadores. Só apaga se a conta foi criada em `createdBefore` ou antes (janela de segurança:
+   * conta recém-criada ainda está no fluxo de verificação do dono). Devolve true se apagou algo.
    */
-  deleteUnverifiedByEmail(email: string): Promise<boolean>
+  deleteUnverifiedByEmail(email: string, createdBefore: Date): Promise<boolean>
   updateGoogleId(id: string, googleId: string, avatarUrl?: string): Promise<User>
   findOrCreateGoogle(data: {
     googleId: string

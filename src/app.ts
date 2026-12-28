@@ -3,6 +3,7 @@ import fastifyWebsocket from '@fastify/websocket'
 import fastifyMultipart from '@fastify/multipart'
 import fastifyStatic from '@fastify/static'
 import { mkdirSync } from 'fs'
+import { resolveTrustProxy } from './infrastructure/http/trust-proxy'
 import helmetPlugin from './infrastructure/http/plugins/helmet.plugin'
 import corsPlugin from './infrastructure/http/plugins/cors.plugin'
 import jwtPlugin from './infrastructure/http/plugins/jwt.plugin'
@@ -31,7 +32,8 @@ import { NotifyNewMessageUseCase } from './application/use-cases/push/notify-new
 import { pushRoutes } from './infrastructure/http/routes/push.routes'
 import { discRoutes } from './infrastructure/http/routes/disc.routes'
 import { Neo4jAdapter } from './adapters/services/neo4j.adapter'
-import { getNeo4jDriver } from './infrastructure/database/neo4j'
+import { getNeo4jDriver, closeNeo4j } from './infrastructure/database/neo4j'
+import { prisma } from './infrastructure/database/prisma'
 import { RedisAdapter } from './adapters/services/redis.adapter'
 import { getRedisClient, closeRedis } from './infrastructure/database/redis'
 import { WeightsRepository } from './adapters/repositories/weights.repository'
@@ -54,6 +56,7 @@ export interface BuildAppOptions {
 export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({
     logger: !opts.testing,
+    trustProxy: resolveTrustProxy(process.env.TRUST_PROXY),
   })
 
   // Security plugins registered first (SEC-07)
@@ -86,7 +89,11 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   // Composition root: RedisAdapter — injected into swipe routes (feed/ranking) and candidate routes (profile update invalidation)
   const redisAdapter = new RedisAdapter(getRedisClient())
-  app.addHook('onClose', async () => { await closeRedis() })
+  // Encerramento limpo: Redis, Neo4j e Prisma. Os três são singletons que se recriam/reconectam sob demanda
+  // (getRedisClient/getNeo4jDriver recriam; o Prisma reconecta lazy), então fechar aqui não quebra quem reabre o app no mesmo processo.
+  app.addHook('onClose', async () => {
+    await Promise.allSettled([closeRedis(), closeNeo4j(), prisma.$disconnect()])
+  })
 
   // Composition root: WeightsRepository — EMA weight learning (LEARN-01/02/03, Phase 18 Plan 04)
   const weightsRepository = new WeightsRepository()
@@ -98,7 +105,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   await app.register(discRoutes, { prefix: '/candidates' })
   await app.register(companyRoutes, { prefix: '/companies', storage: opts.storage ?? new LocalFileStorage() })
   await app.register(recruiterRoutes, { prefix: '/recruiters' })
-  await app.register(jobRoutes, { prefix: '/jobs' })
+  await app.register(jobRoutes, { prefix: '/jobs', cache: redisAdapter })
 
   // Swipe routes — IChatService, Neo4jAdapter, RedisAdapter, and WeightsRepository injected via opts (D-01, ARCH-04, SCALE-01, SCALE-02, LEARN-01)
   await app.register(swipeRoutes, { prefix: '/swipes', chat: chatService, neo4j: neo4jAdapter, cache: redisAdapter, weights: weightsRepository })

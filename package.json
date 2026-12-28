@@ -17,6 +17,7 @@
     "db:generate": "prisma generate",
     "db:studio": "prisma studio",
     "seed:candidates": "ts-node scripts/seed-candidates.ts",
+    "seed:admin": "ts-node scripts/seed-admin.ts",
     "check:deps": "ts-node --transpile-only scripts/check-deps.ts"
   },
   "repository": {

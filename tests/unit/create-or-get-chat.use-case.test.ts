@@ -3,6 +3,7 @@ import type { IChatRepository } from '../../src/domain/interfaces/chat.repositor
 
 const makeRepo = (): jest.Mocked<IChatRepository> => ({
   createOrGetChat: jest.fn(),
+  findByKey: jest.fn(),
   createMessage: jest.fn(),
   findMessages: jest.fn(),
   findById: jest.fn(),

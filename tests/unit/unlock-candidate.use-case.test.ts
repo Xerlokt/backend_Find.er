@@ -17,6 +17,7 @@ const makeRepo = (): jest.Mocked<ICreditRepository> => ({
 
 const makeChatPort = (): jest.Mocked<IChatPort> => ({
   createOrGetChat: jest.fn().mockResolvedValue({ chatId: 'chat-uuid-1' }),
+  findChatId: jest.fn().mockResolvedValue('chat-uuid-1'),
 } as jest.Mocked<IChatPort>)
 
 const recruiterWithFreeCompany = {
@@ -35,7 +36,7 @@ describe('UnlockCandidateUseCase', () => {
     const repo = makeRepo()
     repo.findRecruiterByUserId.mockResolvedValue(null)
     const uc = new UnlockCandidateUseCase(repo, makeChatPort())
-    await expect(uc.execute('user-1', 'job-1', 'cand-1')).rejects.toMatchObject({ code: 'FORBIDDEN', statusCode: 403 })
+    await expect(uc.execute('user-1', 'job-1', encodeUnlockToken('cand-1', 'job-1'))).rejects.toMatchObject({ code: 'FORBIDDEN', statusCode: 403 })
   })
 
   it('throws INSUFFICIENT_CREDITS (402) when repo.executeUnlock raises it', async () => {
@@ -48,7 +49,7 @@ describe('UnlockCandidateUseCase', () => {
     // Repo raises INSUFFICIENT_CREDITS when company has insufficient credits
     repo.executeUnlock.mockRejectedValue(new DomainError('Insufficient credits', 'INSUFFICIENT_CREDITS', 402))
     const uc = new UnlockCandidateUseCase(repo, makeChatPort())
-    await expect(uc.execute('user-1', 'job-1', 'cand-1')).rejects.toMatchObject({
+    await expect(uc.execute('user-1', 'job-1', encodeUnlockToken('cand-1', 'job-1'))).rejects.toMatchObject({
       code: 'INSUFFICIENT_CREDITS',
       statusCode: 402,
     })
@@ -71,7 +72,7 @@ describe('UnlockCandidateUseCase', () => {
       creditsCost: 2,
     })
     const uc = new UnlockCandidateUseCase(repo, makeChatPort())
-    await uc.execute('user-1', 'job-1', 'cand-1')
+    await uc.execute('user-1', 'job-1', encodeUnlockToken('cand-1', 'job-1'))
     expect(repo.executeUnlock).toHaveBeenCalledWith('comp-1', 'cand-1', 'job-1', 2)
   })
 
@@ -116,6 +117,19 @@ describe('UnlockCandidateUseCase', () => {
       expect(repo.executeUnlock).not.toHaveBeenCalled()
     })
 
+    it('rejeita candidateId cru (sem unlockToken): 404 e nenhuma cobrança', async () => {
+      const repo = makeRepo()
+      ready(repo)
+      repo.findCandidateProfileById.mockResolvedValue({ id: 'cand-9' } as any)
+      repo.findSwipe.mockResolvedValue(null)
+      repo.findUnlock.mockResolvedValue(null)
+      const uc = new UnlockCandidateUseCase(repo, makeChatPort())
+
+      await expect(uc.execute('user-1', 'job-1', 'cand-9')).rejects.toMatchObject({ code: 'NOT_FOUND', statusCode: 404 })
+      expect(repo.findCandidateProfileById).not.toHaveBeenCalledWith('cand-9')
+      expect(repo.executeUnlock).not.toHaveBeenCalled()
+    })
+
     it('404 when the candidate does not exist', async () => {
       const repo = makeRepo()
       ready(repo)
@@ -132,7 +146,7 @@ describe('UnlockCandidateUseCase', () => {
       repo.findSwipe.mockResolvedValue({ direction: 'LIKE' } as any)
       const uc = new UnlockCandidateUseCase(repo, makeChatPort())
 
-      await expect(uc.execute('user-1', 'job-1', 'cand-1')).rejects.toMatchObject({ code: 'CANDIDATE_ALREADY_VISIBLE', statusCode: 422 })
+      await expect(uc.execute('user-1', 'job-1', encodeUnlockToken('cand-1', 'job-1'))).rejects.toMatchObject({ code: 'CANDIDATE_ALREADY_VISIBLE', statusCode: 422 })
       expect(repo.executeUnlock).not.toHaveBeenCalled()
     })
 
@@ -147,6 +161,39 @@ describe('UnlockCandidateUseCase', () => {
       await expect(uc.execute('user-1', 'job-1', encodeUnlockToken('cand-9', 'job-1')))
         .rejects.toMatchObject({ code: 'ALREADY_UNLOCKED', statusCode: 409 })
       expect(repo.executeUnlock).not.toHaveBeenCalled()
+    })
+
+    it('409 também quando o chat já existe (desbloqueio completo): não cria chat nem cobra', async () => {
+      const repo = makeRepo()
+      ready(repo)
+      repo.findCandidateProfileById.mockResolvedValue({ id: 'cand-9' } as any)
+      repo.findSwipe.mockResolvedValue(null)
+      repo.findUnlock.mockResolvedValue({ id: 'u1' } as any)
+      const chat = makeChatPort()
+      const uc = new UnlockCandidateUseCase(repo, chat)
+
+      await expect(uc.execute('user-1', 'job-1', encodeUnlockToken('cand-9', 'job-1'))).rejects.toMatchObject({ code: 'ALREADY_UNLOCKED', statusCode: 409 })
+      expect(chat.findChatId).toHaveBeenCalledWith('cand-9', 'comp-1', 'job-1')
+      expect(chat.createOrGetChat).not.toHaveBeenCalled()
+    })
+
+    it('recuperação: desbloqueio existe mas o chat não (falha após o commit) -> cria o chat e responde sucesso SEM cobrar de novo', async () => {
+      const repo = makeRepo()
+      ready(repo)
+      repo.findCandidateProfileById.mockResolvedValue({ id: 'cand-9' } as any)
+      repo.findSwipe.mockResolvedValue(null)
+      repo.findUnlock.mockResolvedValue(unlockRow)
+      const chat = makeChatPort()
+      chat.findChatId.mockResolvedValue(null)
+      const cache = makeCache()
+      const uc = new UnlockCandidateUseCase(repo, chat, cache)
+
+      const result = await uc.execute('user-1', 'job-1', encodeUnlockToken('cand-9', 'job-1'))
+
+      expect(repo.executeUnlock).not.toHaveBeenCalled()
+      expect(chat.createOrGetChat).toHaveBeenCalledWith('cand-9', 'comp-1', 'job-1', 'CREDIT')
+      expect(result).toEqual({ ...unlockRow, chatId: 'chat-uuid-1' })
+      expect(cache.del).toHaveBeenCalledWith('ranking:job-1')
     })
 
     it('invalidates the job ranking cache after a successful unlock', async () => {

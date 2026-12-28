@@ -1,4 +1,5 @@
 import { RecordSwipeUseCase } from '../../src/application/use-cases/swipe/record-swipe.use-case'
+import { DomainError } from '../../src/application/errors/domain.error'
 import type { ISwipeRepository } from '../../src/domain/interfaces/swipe.repository.interface'
 import type { IChatPort } from '../../src/application/ports/chat.port'
 import type { ICachePort } from '../../src/application/ports/cache.port'
@@ -8,6 +9,7 @@ const makeSwipeRepo = (): jest.Mocked<ISwipeRepository> => ({
   findCandidateProfileByUserId: jest.fn(),
   findJobById: jest.fn(),
   createSwipe: jest.fn(),
+  findSwipe: jest.fn(),
   findSwipesByJobId: jest.fn(),
   findCandidatePoolForJob: jest.fn(),
   findRecruiterProfileByUserId: jest.fn(),
@@ -18,6 +20,7 @@ const makeSwipeRepo = (): jest.Mocked<ISwipeRepository> => ({
 
 const makeChatPort = (): jest.Mocked<IChatPort> => ({
   createOrGetChat: jest.fn().mockResolvedValue({ chatId: 'chat-1' }),
+  findChatId: jest.fn().mockResolvedValue(null),
 } as jest.Mocked<IChatPort>)
 
 const makeCache = (): jest.Mocked<ICachePort> => ({
@@ -47,6 +50,46 @@ const activeJob = { id: 'job-1', companyId: 'comp-1', isActive: true, expiresAt:
 
 describe('RecordSwipeUseCase', () => {
   beforeEach(() => jest.clearAllMocks())
+
+  describe('retry de swipe duplicado (recuperação de match perdido)', () => {
+    const dup = () => new DomainError('Duplicate swipe', 'DUPLICATE_SWIPE', 409)
+    const setup = (existingDirection: 'LIKE' | 'DISLIKE') => {
+      const repo = makeSwipeRepo()
+      repo.findCandidateProfileByUserId.mockResolvedValue({ id: 'cand-1' } as any)
+      repo.findJobById.mockResolvedValue(activeJob as any)
+      repo.createSwipe.mockRejectedValue(dup())
+      repo.findSwipe.mockResolvedValue({ id: 's1', candidateId: 'cand-1', jobId: 'job-1', direction: existingDirection, swipedAt: new Date() } as any)
+      const chat = makeChatPort()
+      const weights = makeWeightsRepo()
+      return { repo, chat, weights, uc: new RecordSwipeUseCase(repo, chat, makeCache(), weights) }
+    }
+
+    it('LIKE duplicado (mesma direção): garante o chat e devolve chatId, sem atualizar pesos EMA', async () => {
+      const { uc, chat, weights } = setup('LIKE')
+      const result = await uc.execute('user-1', 'job-1', 'LIKE')
+      expect(chat.createOrGetChat).toHaveBeenCalledWith('cand-1', 'comp-1', 'job-1', 'MATCH')
+      expect(result).toMatchObject({ id: 's1', direction: 'LIKE', chatId: 'chat-1' })
+      expect(weights.upsertWeights).not.toHaveBeenCalled()
+      expect(weights.findByCandidateId).not.toHaveBeenCalled()
+    })
+
+    it('DISLIKE duplicado continua 409 DUPLICATE_SWIPE', async () => {
+      const { uc, chat } = setup('DISLIKE')
+      await expect(uc.execute('user-1', 'job-1', 'DISLIKE')).rejects.toMatchObject({ code: 'DUPLICATE_SWIPE', statusCode: 409 })
+      expect(chat.createOrGetChat).not.toHaveBeenCalled()
+    })
+
+    it('direção diferente (existente DISLIKE, novo LIKE) continua 409', async () => {
+      const { uc, chat } = setup('DISLIKE')
+      await expect(uc.execute('user-1', 'job-1', 'LIKE')).rejects.toMatchObject({ code: 'DUPLICATE_SWIPE', statusCode: 409 })
+      expect(chat.createOrGetChat).not.toHaveBeenCalled()
+    })
+
+    it('direção diferente (existente LIKE, novo DISLIKE) continua 409', async () => {
+      const { uc } = setup('LIKE')
+      await expect(uc.execute('user-1', 'job-1', 'DISLIKE')).rejects.toMatchObject({ code: 'DUPLICATE_SWIPE', statusCode: 409 })
+    })
+  })
 
   it('throws NOT_FOUND (404) when candidate profile does not exist', async () => {
     const repo = makeSwipeRepo()
