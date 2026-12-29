@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    # Mesmas portas e credenciais dos serviços *_test do docker-compose.yml (bancos descartáveis)
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: jobtinder_test
+          POSTGRES_PASSWORD: jobtinder_test
+          POSTGRES_DB: jobtinder_test
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U jobtinder_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7
+        ports: ['6380:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      neo4j:
+        image: neo4j:5
+        env:
+          NEO4J_AUTH: neo4j/jobtinder_test
+        ports: ['7688:7687']
+        options: >-
+          --health-cmd "cypher-shell -u neo4j -p jobtinder_test 'RETURN 1'"
+          --health-interval 10s --health-timeout 10s --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql://jobtinder_test:jobtinder_test@localhost:5433/jobtinder_test
+      DATABASE_URL_TEST: postgresql://jobtinder_test:jobtinder_test@localhost:5433/jobtinder_test
+      REDIS_URL_TEST: redis://localhost:6380
+      NEO4J_URI_TEST: bolt://localhost:7688
+      NEO4J_USER_TEST: neo4j
+      NEO4J_PASSWORD_TEST: jobtinder_test
+      JWT_SECRET: ci-only-secret-not-used-anywhere-else
+      GOOGLE_CLIENT_ID: ci-google-client-id
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx tsc --noEmit
+      - run: npm run check:deps
+      - run: npm run test:unit
+      - run: npm run test:integration -- --testTimeout=30000
