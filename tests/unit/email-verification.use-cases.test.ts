@@ -1,6 +1,7 @@
 import { SendEmailVerificationUseCase } from '../../src/application/use-cases/auth/send-email-verification.use-case'
 import { VerifyEmailUseCase } from '../../src/application/use-cases/auth/verify-email.use-case'
 import { hashCode } from '../../src/application/use-cases/auth/email-code'
+import { configureAppSecret } from '../../src/application/config/app-secret'
 import type { IUserRepository } from '../../src/domain/interfaces/user.repository.interface'
 import type {
   EmailVerification,
@@ -10,7 +11,7 @@ import type { IRefreshTokenRepository } from '../../src/domain/interfaces/refres
 import type { ITokenPort } from '../../src/application/ports/token.port'
 import type { IMailerPort } from '../../src/application/ports/mailer.port'
 
-process.env.JWT_SECRET = 'test-secret'
+configureAppSecret('test-secret')
 
 const USER = { id: 'u1', email: 'a@b.com', role: 'CANDIDATE', emailVerifiedAt: null } as any
 

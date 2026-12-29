@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client'
 import { prisma } from '../../infrastructure/database/prisma'
 import { IChatRepository, ChatParticipants, ChatListItem } from '../../domain/interfaces/chat.repository.interface'
 import { Chat, ChatInitiator } from '../../domain/entities/chat.entity'
@@ -34,12 +35,21 @@ export class ChatRepository implements IChatRepository {
     jobId: string,
     initiator: ChatInitiator,
   ): Promise<Chat> {
-    const row = await prisma.chat.upsert({
-      where: { candidateId_companyId_jobId: { candidateId, companyId, jobId } },
-      create: { candidateId, companyId, jobId, initiatedBy: initiator, isActive: true },
-      update: {},
-    })
-    return this.toDomain(row)
+    try {
+      const row = await prisma.chat.upsert({
+        where: { candidateId_companyId_jobId: { candidateId, companyId, jobId } },
+        create: { candidateId, companyId, jobId, initiatedBy: initiator, isActive: true },
+        update: {},
+      })
+      return this.toDomain(row)
+    } catch (err) {
+      // O upsert não é atômico entre requisições: quem perde a corrida leva P2002 e usa o chat já criado
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        const existing = await this.findByKey(candidateId, companyId, jobId)
+        if (existing) return existing
+      }
+      throw err
+    }
   }
 
   async findByKey(candidateId: string, companyId: string, jobId: string): Promise<Chat | null> {
@@ -59,7 +69,8 @@ export class ChatRepository implements IChatRepository {
   async findMessages(chatId: string, cursor: string | undefined, limit: number): Promise<Message[]> {
     const rows = await prisma.message.findMany({
       where: { chatId },
-      orderBy: { createdAt: 'desc' },
+      // id desempata mensagens com o mesmo createdAt: o cursor exige ordem total
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     })
@@ -89,6 +100,8 @@ export class ChatRepository implements IChatRepository {
       candidateUserId: row.candidate.userId,
       recruiterUserId: row.job.recruiter.userId,
       companyName: row.job.company.name,
+      isActive: row.isActive,
+      expiresAt: row.expiresAt,
     }
   }
 

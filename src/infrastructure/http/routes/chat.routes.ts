@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { WebSocket } from '@fastify/websocket'
 import { authenticate, authenticateWebSocket } from '../plugins/authenticate.hook'
 import { ConnectionRegistry } from '../chat-connections'
+import { MessageRateLimiter } from '../message-rate-limiter'
 import { requireRole } from '../plugins/require-role.hook'
 import { DomainError } from '../../../application/errors/domain.error'
 import type { IChatPort } from '../../../application/ports/chat.port'
@@ -11,6 +12,10 @@ import { ChatController } from '../../../adapters/controllers/chat.controller'
 
 // Conexões em memória por chat (D-10)
 const registry = new ConnectionRegistry()
+
+// Limite de mensagens por usuário, somando todas as conexões dele
+const MAX_MESSAGES_PER_WINDOW = 20
+const MESSAGE_WINDOW_MS = 10_000
 
 // Zod schemas
 const ChatIdParamsSchema = z.object({ chatId: z.string().uuid() })
@@ -26,20 +31,14 @@ export interface IChatRouteService extends IChatPort {
     content: string,
   ): Promise<{ id: string; chatId: string; senderId: string; content: string; createdAt: Date; readAt: Date | null }>
   verifyParticipant(chatId: string, userId: string): Promise<boolean>
-  getMessages(
-    chatId: string,
-    userId: string,
-    cursor: string | undefined,
-    limit: number,
-  ): Promise<{ data: object[]; nextCursor: string | null }>
-  listChats(userId: string): Promise<object[]>
 }
 
 export async function chatRoutes(
   app: FastifyInstance,
-  opts: { service: IChatRouteService; repo: IChatRepository },
+  opts: { service: IChatRouteService; repo: IChatRepository; messageLimiter?: MessageRateLimiter },
 ): Promise<void> {
   const service = opts.service
+  const limiter = opts.messageLimiter ?? new MessageRateLimiter(MAX_MESSAGES_PER_WINDOW, MESSAGE_WINDOW_MS)
   const ctrl = new ChatController(opts.repo)
 
   // GET /chats — list chats for authenticated user (D-12)
@@ -66,8 +65,16 @@ export async function chatRoutes(
 
     // Buffer pending messages FIRST (synchronous) — prevents dropping messages
     // that arrive while async participant check is running (RESEARCH Pitfall 2)
+    // O rate limit é aplicado na chegada, o que também limita o tamanho do buffer
+    const accept = (): boolean => {
+      if (limiter.allow(request.user.id)) return true
+      socket.send(JSON.stringify({ error: 'RATE_LIMITED' }))
+      return false
+    }
     const pending: Buffer[] = []
-    socket.on('message', (data) => pending.push(data as Buffer))
+    socket.on('message', (data) => {
+      if (accept()) pending.push(data as Buffer)
+    })
 
     // Async participant check (D-09)
     const isParticipant = await service.verifyParticipant(chatId, request.user.id)
@@ -100,7 +107,9 @@ export async function chatRoutes(
 
     // Swap buffer listener to real handler, drain buffered messages
     socket.removeAllListeners('message')
-    socket.on('message', handleMessage)
+    socket.on('message', async (data) => {
+      if (accept()) await handleMessage(data as Buffer)
+    })
     for (const data of pending) await handleMessage(data)
   })
 }

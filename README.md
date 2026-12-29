@@ -10,7 +10,7 @@ Backend completo de uma plataforma de match entre candidatos e vagas de emprego,
 
 | Camada | Tecnologia |
 |--------|-----------|
-| Runtime | Node.js 20 + TypeScript 5 |
+| Runtime | Node.js 20 + TypeScript 6 |
 | Framework | Fastify 5 |
 | ORM | Prisma 7 → PostgreSQL 16 |
 | Grafo | Neo4j 5 (fit-score por traversal de grafo) |
@@ -229,7 +229,7 @@ Todo usuário (candidato e recrutador) precisa validar o email com um código an
 - O JWT carrega `email` e `emailVerified`. O hook `authenticate` responde `403 EMAIL_NOT_VERIFIED` para quem não validou; só `authenticateUnverified` (rotas `/auth/email/*`) deixa passar.
 - `POST /auth/email/verify` marca `emailVerifiedAt` e devolve tokens novos já verificados. Contas Google e ADMIN já nascem verificadas.
 - Conta que nunca verificou o email **não segura email nem CNPJ**: recadastrar (ou trocar para esse email) apaga a conta antiga e a empresa órfã. Contas verificadas continuam dando 409.
-- Envio: porta `IMailerPort` + `NodemailerAdapter` (SMTP genérico). Sem `SMTP_HOST`, imprime o código no log. Nos testes (`buildApp({ testing: true })`) o mailer é silencioso.
+- Envio: porta `IMailerPort` + `NodemailerAdapter` (SMTP genérico). Sem `SMTP_HOST`, imprime o código no log só com `NODE_ENV=development` ou `test`; fora disso o envio falha. Nos testes (`buildApp({ testing: true })`) o mailer é silencioso.
 - Migration `20261012000000_add_email_verification`: rode `npx prisma migrate deploy`. Contas existentes ficam não verificadas (exceto ADMIN e Google).
 
 ---
@@ -245,13 +245,12 @@ NEO4J_URI              # bolt://localhost:7687
 NEO4J_USER             # neo4j
 NEO4J_PASSWORD
 JWT_SECRET             # access token signing key
-JWT_REFRESH_SECRET     # refresh token signing key
 GOOGLE_CLIENT_ID       # OAuth2
 GOOGLE_CLIENT_SECRET
 GOOGLE_CALLBACK_URL
 PORT                   # default 3000
 ALLOWED_ORIGINS        # CORS whitelist — inclua a origem do site (ex: http://localhost:5173)
-SMTP_HOST              # servidor SMTP do envio de email (vazio = o código vai só para o log do servidor)
+SMTP_HOST              # servidor SMTP do envio de email (vazio = o código vai só para o log, e só com NODE_ENV=development ou test)
 SMTP_PORT              # 587 (STARTTLS) ou 465 (SSL)
 SMTP_USER
 SMTP_PASS              # Gmail: senha de app; produção: credencial do provedor (Resend, Brevo, SES…)

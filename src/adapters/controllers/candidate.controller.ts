@@ -4,7 +4,6 @@ import { CandidateRepository } from '../repositories/candidate.repository'
 import { UpsertCandidateProfileUseCase } from '../../application/use-cases/candidate/upsert-candidate-profile.use-case'
 import { GetCandidateProfileUseCase } from '../../application/use-cases/candidate/get-candidate-profile.use-case'
 import { GetCandidateMetricsUseCase } from '../../application/use-cases/candidate/get-candidate-metrics.use-case'
-import { DomainError } from '../../application/errors/domain.error'
 import { ICachePort } from '../../application/ports/cache.port'
 
 const CandidateProfileSchema = z.object({
@@ -26,42 +25,18 @@ export class CandidateController {
   async upsertProfile(request: FastifyRequest, reply: FastifyReply): Promise<void> {
     const body = CandidateProfileSchema.parse(request.body)
     const useCase = new UpsertCandidateProfileUseCase(new CandidateRepository(), this.opts.cache)
-    try {
-      const profile = await useCase.execute(request.user.id, body)
-      reply.status(200).send(profile)
-    } catch (err) {
-      if (err instanceof DomainError) {
-        reply.status(err.statusCode).send({ error: err.message, code: err.code })
-        return
-      }
-      throw err
-    }
+    const profile = await useCase.execute(request.user.id, body)
+    reply.status(200).send(profile)
   }
 
   async getMetrics(request: FastifyRequest, reply: FastifyReply): Promise<void> {
     const useCase = new GetCandidateMetricsUseCase(new CandidateRepository())
-    try {
-      reply.status(200).send(await useCase.execute(request.user.id))
-    } catch (err) {
-      if (err instanceof DomainError) {
-        reply.status(err.statusCode).send({ error: err.message, code: err.code })
-        return
-      }
-      throw err
-    }
+    reply.status(200).send(await useCase.execute(request.user.id))
   }
 
   async getProfile(request: FastifyRequest, reply: FastifyReply): Promise<void> {
     const useCase = new GetCandidateProfileUseCase(new CandidateRepository())
-    try {
-      const profile = await useCase.execute(request.user.id)
-      reply.status(200).send(profile)
-    } catch (err) {
-      if (err instanceof DomainError) {
-        reply.status(err.statusCode).send({ error: err.message, code: err.code })
-        return
-      }
-      throw err
-    }
+    const profile = await useCase.execute(request.user.id)
+    reply.status(200).send(profile)
   }
 }

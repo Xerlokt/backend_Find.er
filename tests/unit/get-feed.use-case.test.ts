@@ -30,7 +30,7 @@ const makeCache = (): jest.Mocked<ICachePort> => ({
 })
 
 const makeWeightsRepo = (): jest.Mocked<IWeightsRepository> => ({
-  upsertWeights: jest.fn().mockResolvedValue({
+  updateWeights: jest.fn().mockResolvedValue({
     id: 'w-1',
     candidateId: 'cand-1',
     professionWeight: 0.30,

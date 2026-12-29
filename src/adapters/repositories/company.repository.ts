@@ -32,10 +32,16 @@ export class CompanyRepository implements ICompanyRepository {
     return prisma.companyPhoto.count({ where: { companyId } })
   }
 
-  async addPhoto(companyId: string, url: string): Promise<CompanyPhoto> {
-    const last = await prisma.companyPhoto.aggregate({ where: { companyId }, _max: { position: true } })
-    const row = await prisma.companyPhoto.create({ data: { companyId, url, position: (last._max.position ?? -1) + 1 } })
-    return { id: row.id, url: row.url, position: row.position }
+  async addPhoto(companyId: string, url: string, maxPhotos: number): Promise<CompanyPhoto | null> {
+    return prisma.$transaction(async (tx) => {
+      // UPDATE sem efeito só para travar a linha da empresa até o commit: uploads concorrentes da mesma empresa
+      // entram em fila, e a contagem abaixo (READ COMMITTED) já enxerga o que o anterior inseriu.
+      await tx.company.update({ where: { id: companyId }, data: { credits: { increment: 0 } }, select: { id: true } })
+      const stats = await tx.companyPhoto.aggregate({ where: { companyId }, _count: { _all: true }, _max: { position: true } })
+      if (stats._count._all >= maxPhotos) return null
+      const row = await tx.companyPhoto.create({ data: { companyId, url, position: (stats._max.position ?? -1) + 1 } })
+      return { id: row.id, url: row.url, position: row.position }
+    })
   }
 
   async findPhoto(companyId: string, photoId: string): Promise<CompanyPhoto | null> {
@@ -127,26 +133,6 @@ export class CompanyRepository implements ICompanyRepository {
       }
       throw e
     }
-  }
-
-  async adjustCredits(companyId: string, delta: number, reason: string = 'admin_grant'): Promise<Company> {
-    return prisma.$transaction(async (tx) => {
-      // Read inside the transaction so the guard and write are atomic —
-      // no concurrent request can change the balance between check and update.
-      const company = await tx.company.findUnique({ where: { id: companyId } })
-      if (!company) throw new DomainError('Company not found', 'NOT_FOUND', 404)
-      if (company.credits + delta < 0) {
-        throw new DomainError('Insufficient credits', 'INSUFFICIENT_CREDITS', 400)
-      }
-      const updated = await tx.company.update({
-        where: { id: companyId },
-        data: { credits: { increment: delta } },
-      })
-      await tx.creditTransaction.create({
-        data: { companyId, amount: delta, reason },
-      })
-      return this.toDomain(updated)
-    })
   }
 
   async getTransactions(companyId: string): Promise<CreditTransaction[]> {

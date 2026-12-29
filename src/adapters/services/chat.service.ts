@@ -47,6 +47,12 @@ export class ChatService implements IChatPort {
       throw new DomainError('Not a participant', 'NOT_PARTICIPANT', 403)
     }
 
+    // Só o envio é bloqueado: o histórico continua legível em chat inativo ou expirado
+    if (!participants.isActive) throw new DomainError('Chat is inactive', 'CHAT_INACTIVE', 403)
+    if (participants.expiresAt && participants.expiresAt <= new Date()) {
+      throw new DomainError('Chat has expired', 'CHAT_EXPIRED', 403)
+    }
+
     // Recruiter-first rule (D-04): check by senderId vs recruiter's userId, NOT by role
     const recruiterMessageCount = await this.repo.countRecruiterMessages(chatId, recruiterUserId)
     if (recruiterMessageCount === 0 && senderId !== recruiterUserId) {
@@ -69,41 +75,5 @@ export class ChatService implements IChatPort {
     const participants = await this.repo.findParticipants(chatId)
     if (!participants) return false
     return userId === participants.candidateUserId || userId === participants.recruiterUserId
-  }
-
-  async getMessages(
-    chatId: string,
-    userId: string,
-    cursor: string | undefined,
-    limit: number,
-  ): Promise<{ data: object[]; nextCursor: string | null }> {
-    const isParticipant = await this.verifyParticipant(chatId, userId)
-    if (!isParticipant) throw new DomainError('Not a participant', 'NOT_PARTICIPANT', 403)
-
-    const results = await this.repo.findMessages(chatId, cursor, limit + 1)
-    const hasNext = results.length > limit
-    const data = hasNext ? results.slice(0, limit) : results
-    const nextCursor = hasNext ? data[data.length - 1].id : null
-
-    // Mark-as-read: update messages from the OTHER participant (D-14)
-    await this.repo.markMessagesRead(chatId, userId)
-
-    return { data, nextCursor }
-  }
-
-  async listChats(userId: string) {
-    const chats = await this.repo.findByUserId(userId)
-    return chats.map((chat) => ({
-      chatId: chat.id,
-      jobId: chat.jobId,
-      initiatedBy: chat.initiatedBy,
-      isActive: chat.isActive,
-      createdAt: chat.createdAt,
-      // Other participant's display name (D-12)
-      otherParticipantName:
-        chat.candidateUserId === userId
-          ? chat.companyName   // candidate sees company name
-          : chat.candidateName, // recruiter sees candidate name
-    }))
   }
 }

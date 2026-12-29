@@ -4,6 +4,7 @@ import type { ISwipeRepository } from '../../src/domain/interfaces/swipe.reposit
 import type { IChatPort } from '../../src/application/ports/chat.port'
 import type { ICachePort } from '../../src/application/ports/cache.port'
 import type { IWeightsRepository } from '../../src/domain/interfaces/weights.repository.interface'
+import type { CandidateWeights } from '../../src/domain/entities/candidate-weights.entity'
 
 const makeSwipeRepo = (): jest.Mocked<ISwipeRepository> => ({
   findCandidateProfileByUserId: jest.fn(),
@@ -31,7 +32,7 @@ const makeCache = (): jest.Mocked<ICachePort> => ({
 })
 
 const makeWeightsRepo = (): jest.Mocked<IWeightsRepository> => ({
-  upsertWeights: jest.fn().mockResolvedValue({
+  updateWeights: jest.fn().mockResolvedValue({
     id: 'w-1',
     candidateId: 'cand-1',
     professionWeight: 0.30,
@@ -45,6 +46,10 @@ const makeWeightsRepo = (): jest.Mocked<IWeightsRepository> => ({
   }),
   findByCandidateId: jest.fn().mockResolvedValue(null),
 })
+
+/** Roda o cálculo que o use case entregou ao repositório, como se `current` fosse o registro travado. */
+const computedWeights = (repo: jest.Mocked<IWeightsRepository>, current: CandidateWeights | null) =>
+  repo.updateWeights.mock.calls[0][1](current)
 
 const activeJob = { id: 'job-1', companyId: 'comp-1', isActive: true, expiresAt: new Date(Date.now() + 86400000) }
 
@@ -69,8 +74,7 @@ describe('RecordSwipeUseCase', () => {
       const result = await uc.execute('user-1', 'job-1', 'LIKE')
       expect(chat.createOrGetChat).toHaveBeenCalledWith('cand-1', 'comp-1', 'job-1', 'MATCH')
       expect(result).toMatchObject({ id: 's1', direction: 'LIKE', chatId: 'chat-1' })
-      expect(weights.upsertWeights).not.toHaveBeenCalled()
-      expect(weights.findByCandidateId).not.toHaveBeenCalled()
+      expect(weights.updateWeights).not.toHaveBeenCalled()
     })
 
     it('DISLIKE duplicado continua 409 DUPLICATE_SWIPE', async () => {
@@ -185,19 +189,16 @@ describe('RecordSwipeUseCase', () => {
       companyId: 'comp-1',
     }
 
-    it('calls weights.upsertWeights with likeCount=1 on first LIKE (no existing record)', async () => {
+    it('calls weights.updateWeights with likeCount=1 on first LIKE (no existing record)', async () => {
       const repo = makeSwipeRepo()
       repo.findCandidateProfileByUserId.mockResolvedValue(candidateWithProfession as any)
       repo.findJobById.mockResolvedValue(matchingJob as any)
       repo.createSwipe.mockResolvedValue({ candidateId: 'cand-1', jobId: 'job-1', direction: 'LIKE' } as any)
       const weightsRepo = makeWeightsRepo()
-      weightsRepo.findByCandidateId.mockResolvedValue(null)  // no existing weights — cold-start
       const uc = new RecordSwipeUseCase(repo, makeChatPort(), makeCache(), weightsRepo)
       await uc.execute('user-1', 'job-1', 'LIKE')
-      expect(weightsRepo.upsertWeights).toHaveBeenCalledWith(
-        'cand-1',
-        expect.objectContaining({ likeCount: 1 }),
-      )
+      expect(weightsRepo.updateWeights).toHaveBeenCalledWith('cand-1', expect.any(Function))
+      expect(computedWeights(weightsRepo, null)).toMatchObject({ likeCount: 1 })
     })
 
     it('applies EMA: professionWeight drifts when profession matches (profession-only match scenario)', async () => {
@@ -222,10 +223,9 @@ describe('RecordSwipeUseCase', () => {
       repo.findJobById.mockResolvedValue(professionOnlyJob as any)
       repo.createSwipe.mockResolvedValue({ candidateId: 'cand-1', jobId: 'job-1', direction: 'LIKE' } as any)
       const weightsRepo = makeWeightsRepo()
-      weightsRepo.findByCandidateId.mockResolvedValue(null)  // use GLOBAL_DEFAULTS as baseline
       const uc = new RecordSwipeUseCase(repo, makeChatPort(), makeCache(), weightsRepo)
       await uc.execute('user-1', 'job-1', 'LIKE')
-      const callArgs = weightsRepo.upsertWeights.mock.calls[0][1]
+      const callArgs = computedWeights(weightsRepo, null) // sem registro: parte dos GLOBAL_DEFAULTS
       // After EMA + renormalization, profession weight increases when profession matches but modality/skills don't
       expect(callArgs.professionWeight).toBeGreaterThan(0.30)
     })
@@ -236,16 +236,33 @@ describe('RecordSwipeUseCase', () => {
       repo.findJobById.mockResolvedValue(matchingJob as any)
       repo.createSwipe.mockResolvedValue({ candidateId: 'cand-1', jobId: 'job-1', direction: 'LIKE' } as any)
       const weightsRepo = makeWeightsRepo()
-      weightsRepo.findByCandidateId.mockResolvedValue(null)
       const uc = new RecordSwipeUseCase(repo, makeChatPort(), makeCache(), weightsRepo)
       await uc.execute('user-1', 'job-1', 'LIKE')
       const { professionWeight, skillsWeight, locationWeight, modalityWeight, salaryWeight } =
-        weightsRepo.upsertWeights.mock.calls[0][1]
+        computedWeights(weightsRepo, null)
       const sum = professionWeight + skillsWeight + locationWeight + modalityWeight + salaryWeight
       expect(sum).toBeCloseTo(1.0, 5)
     })
 
-    it('does NOT call weights.upsertWeights when direction is DISLIKE', async () => {
+    it('parte dos pesos que o repositório entrega já travados e incrementa likeCount', async () => {
+      const repo = makeSwipeRepo()
+      repo.findCandidateProfileByUserId.mockResolvedValue(candidateWithProfession as any)
+      repo.findJobById.mockResolvedValue(matchingJob as any)
+      repo.createSwipe.mockResolvedValue({ candidateId: 'cand-1', jobId: 'job-1', direction: 'LIKE' } as any)
+      const weightsRepo = makeWeightsRepo()
+      const uc = new RecordSwipeUseCase(repo, makeChatPort(), makeCache(), weightsRepo)
+      await uc.execute('user-1', 'job-1', 'LIKE')
+      const current = {
+        professionWeight: 0.2, skillsWeight: 0.2, locationWeight: 0.2, modalityWeight: 0.2, salaryWeight: 0.2, likeCount: 7,
+      }
+      const next = computedWeights(weightsRepo, current as any)
+      // todos os fatores observados = 1: cada peso vira (0.1 + 0.9 * 0.2) / 1.4
+      expect(next.likeCount).toBe(8)
+      expect(next.professionWeight).toBeCloseTo(0.2, 10)
+      expect(next.salaryWeight).toBeCloseTo(0.2, 10)
+    })
+
+    it('does NOT call weights.updateWeights when direction is DISLIKE', async () => {
       const repo = makeSwipeRepo()
       repo.findCandidateProfileByUserId.mockResolvedValue(candidateWithProfession as any)
       repo.findJobById.mockResolvedValue(matchingJob as any)
@@ -253,7 +270,7 @@ describe('RecordSwipeUseCase', () => {
       const weightsRepo = makeWeightsRepo()
       const uc = new RecordSwipeUseCase(repo, makeChatPort(), makeCache(), weightsRepo)
       await uc.execute('user-1', 'job-1', 'DISLIKE')
-      expect(weightsRepo.upsertWeights).not.toHaveBeenCalled()
+      expect(weightsRepo.updateWeights).not.toHaveBeenCalled()
     })
   })
 })

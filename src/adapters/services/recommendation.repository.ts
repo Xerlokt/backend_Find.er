@@ -1,5 +1,3 @@
-// src/adapters/services/recommendation.repository.ts
-// NEVER import from src/modules/swipe/, src/modules/job/, or any other module — ARCH-04
 import neo4j, { Driver } from 'neo4j-driver'
 import type {
   IRecommendationRepository,

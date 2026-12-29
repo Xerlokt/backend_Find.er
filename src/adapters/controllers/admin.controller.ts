@@ -6,7 +6,6 @@ import { AdjustAdminCreditsUseCase } from '../../application/use-cases/admin/adj
 import { GetTransactionsUseCase } from '../../application/use-cases/admin/get-transactions.use-case'
 import { UserRepository } from '../repositories/user.repository'
 import { CompanyRepository } from '../repositories/company.repository'
-import { DomainError } from '../../application/errors/domain.error'
 
 const AdjustCreditsAdminSchema = z.object({
   amount: z.number().int().positive(),
@@ -29,61 +28,29 @@ export class AdminController {
   async listUsers(request: FastifyRequest, reply: FastifyReply): Promise<void> {
     const { page, limit } = ListUsersQuerySchema.parse(request.query)
     const useCase = new ListUsersUseCase(new UserRepository())
-    try {
-      const users = await useCase.execute(page, limit)
-      reply.status(200).send(users)
-    } catch (err) {
-      if (err instanceof DomainError) {
-        reply.status(err.statusCode).send({ error: err.message, code: err.code })
-        return
-      }
-      throw err
-    }
+    const users = await useCase.execute(page, limit)
+    reply.status(200).send(users)
   }
 
   async getUserById(request: FastifyRequest, reply: FastifyReply): Promise<void> {
     const { id } = ParamIdSchema.parse(request.params)
     const useCase = new GetUserByIdUseCase(new UserRepository())
-    try {
-      const user = await useCase.execute(id)
-      reply.status(200).send(user)
-    } catch (err) {
-      if (err instanceof DomainError) {
-        reply.status(err.statusCode).send({ error: err.message, code: err.code })
-        return
-      }
-      throw err
-    }
+    const user = await useCase.execute(id)
+    reply.status(200).send(user)
   }
 
   async adjustCredits(request: FastifyRequest, reply: FastifyReply): Promise<void> {
     const { id } = ParamIdSchema.parse(request.params)
     const { amount } = AdjustCreditsAdminSchema.parse(request.body)
     const useCase = new AdjustAdminCreditsUseCase(this.creditService)
-    try {
-      const result = await useCase.execute(id, amount)
-      reply.status(200).send(result)
-    } catch (err) {
-      if (err instanceof DomainError) {
-        reply.status(err.statusCode).send({ error: err.message, code: err.code })
-        return
-      }
-      throw err
-    }
+    const result = await useCase.execute(id, amount)
+    reply.status(200).send(result)
   }
 
   async getTransactions(request: FastifyRequest, reply: FastifyReply): Promise<void> {
     const { id } = ParamIdSchema.parse(request.params)
     const useCase = new GetTransactionsUseCase(new CompanyRepository())
-    try {
-      const transactions = await useCase.execute(id)
-      reply.status(200).send(transactions)
-    } catch (err) {
-      if (err instanceof DomainError) {
-        reply.status(err.statusCode).send({ error: err.message, code: err.code })
-        return
-      }
-      throw err
-    }
+    const transactions = await useCase.execute(id)
+    reply.status(200).send(transactions)
   }
 }

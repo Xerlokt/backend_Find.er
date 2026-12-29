@@ -7,6 +7,8 @@ const makeRepo = () =>
       candidateUserId: 'cand',
       recruiterUserId: 'rec',
       companyName: 'Nubloom',
+      isActive: true,
+      expiresAt: null,
     }),
     countRecruiterMessages: jest.fn().mockResolvedValue(1),
     createMessage: jest

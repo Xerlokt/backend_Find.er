@@ -12,7 +12,7 @@
     "start": "node dist/server.js",
     "test": "jest --runInBand",
     "test:unit": "jest tests/unit --runInBand",
-    "test:integration": "jest tests/integration --runInBand",
+    "test:integration": "jest tests/integration --runInBand --forceExit",
     "db:migrate": "prisma migrate dev",
     "db:generate": "prisma generate",
     "db:studio": "prisma studio",
@@ -39,10 +39,10 @@
     "@fastify/multipart": "^9.4.0",
     "@fastify/oauth2": "^8.2.0",
     "@fastify/rate-limit": "^10.3.0",
-    "@fastify/static": "^8.3.0",
-    "@fastify/websocket": "^11.2.0",
-    "@prisma/adapter-pg": "^7.7.0",
-    "@prisma/client": "^7.7.0",
+    "@fastify/static": "^11.0.0",
+    "@fastify/websocket": "^11.3.8",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "@types/pg": "^8.20.0",
     "bcryptjs": "^3.0.3",
     "dotenv": "^17.4.2",
@@ -67,10 +67,15 @@
     "ioredis-mock": "^8.13.1",
     "jest": "^30.3.0",
     "madge": "^8.0.0",
-    "prisma": "^7.7.0",
+    "prisma": "^7.10.1",
     "supertest": "^7.2.2",
     "ts-jest": "^29.4.9",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.3"
+  },
+  "overrides": {
+    "madge": {
+      "typescript": "$typescript"
+    }
   }
 }

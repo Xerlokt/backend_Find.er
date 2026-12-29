@@ -15,7 +15,6 @@ import { UserRepository } from '../repositories/user.repository'
 import { RefreshTokenRepository } from '../repositories/refresh-token.repository'
 import { BcryptAdapter } from '../services/bcrypt.adapter'
 import { JwtAdapter } from '../services/jwt.adapter'
-import { DomainError } from '../../application/errors/domain.error'
 import { IUserRepository } from '../../domain/interfaces/user.repository.interface'
 import { IRefreshTokenRepository } from '../../domain/interfaces/refresh-token.repository.interface'
 import { IHashPort } from '../../application/ports/hash.port'
@@ -107,16 +106,8 @@ export class AuthController {
       new JwtAdapter(request.server),
       this.sendVerification,
     )
-    try {
-      const tokens = await useCase.execute(body)
-      reply.status(201).send(tokens)
-    } catch (err) {
-      if (err instanceof DomainError) {
-        reply.status(err.statusCode).send({ error: err.message, code: err.code })
-        return
-      }
-      throw err
-    }
+    const tokens = await useCase.execute(body)
+    reply.status(201).send(tokens)
   }
 
   /** Cadastro da conta da empresa (CNPJ validado na Receita). */
@@ -131,15 +122,7 @@ export class AuthController {
       this.cnpjLookup,
       this.sendVerification,
     )
-    try {
-      reply.status(201).send(await useCase.execute(body))
-    } catch (err) {
-      if (err instanceof DomainError) {
-        reply.status(err.statusCode).send({ error: err.message, code: err.code })
-        return
-      }
-      throw err
-    }
+    reply.status(201).send(await useCase.execute(body))
   }
 
   /** Reenvia o código de verificação para o usuário logado. */
@@ -181,21 +164,13 @@ export class AuthController {
       reply.status(422).send({ error: 'CNPJ inválido', code: 'INVALID_CNPJ' })
       return
     }
-    try {
-      const info = await this.cnpjLookup.lookup(cnpj)
-      if (!info) {
-        reply.status(422).send({ error: 'CNPJ não encontrado na Receita Federal', code: 'CNPJ_NOT_FOUND' })
-        return
-      }
-      const taken = await new CompanyRepository().hasVerifiedOwner(cnpj)
-      reply.status(200).send({ ...info, active: info.status === 'ATIVA', alreadyRegistered: taken })
-    } catch (err) {
-      if (err instanceof DomainError) {
-        reply.status(err.statusCode).send({ error: err.message, code: err.code })
-        return
-      }
-      throw err
+    const info = await this.cnpjLookup.lookup(cnpj)
+    if (!info) {
+      reply.status(422).send({ error: 'CNPJ não encontrado na Receita Federal', code: 'CNPJ_NOT_FOUND' })
+      return
     }
+    const taken = await new CompanyRepository().hasVerifiedOwner(cnpj)
+    reply.status(200).send({ ...info, active: info.status === 'ATIVA', alreadyRegistered: taken })
   }
 
   async login(request: FastifyRequest, reply: FastifyReply): Promise<void> {
@@ -206,16 +181,8 @@ export class AuthController {
       this.hash,
       new JwtAdapter(request.server),
     )
-    try {
-      const tokens = await useCase.execute(body)
-      reply.status(200).send(tokens)
-    } catch (err) {
-      if (err instanceof DomainError) {
-        reply.status(err.statusCode).send({ error: err.message, code: err.code })
-        return
-      }
-      throw err
-    }
+    const tokens = await useCase.execute(body)
+    reply.status(200).send(tokens)
   }
 
   async refresh(request: FastifyRequest, reply: FastifyReply): Promise<void> {
@@ -225,16 +192,8 @@ export class AuthController {
       this.refreshTokenRepo,
       new JwtAdapter(request.server),
     )
-    try {
-      const tokens = await useCase.execute(body.refreshToken)
-      reply.status(200).send(tokens)
-    } catch (err) {
-      if (err instanceof DomainError) {
-        reply.status(err.statusCode).send({ error: err.message, code: err.code })
-        return
-      }
-      throw err
-    }
+    const tokens = await useCase.execute(body.refreshToken)
+    reply.status(200).send(tokens)
   }
 
   async logout(request: FastifyRequest, reply: FastifyReply): Promise<void> {
@@ -242,16 +201,8 @@ export class AuthController {
     const useCase = new LogoutUseCase(
       this.refreshTokenRepo,
     )
-    try {
-      await useCase.execute(body.refreshToken)
-      reply.status(204).send()
-    } catch (err) {
-      if (err instanceof DomainError) {
-        reply.status(err.statusCode).send({ error: err.message, code: err.code })
-        return
-      }
-      throw err
-    }
+    await useCase.execute(body.refreshToken)
+    reply.status(204).send()
   }
 
   async loginWithGoogle(request: FastifyRequest, reply: FastifyReply): Promise<void> {
@@ -262,15 +213,7 @@ export class AuthController {
       new JwtAdapter(request.server),
       new GoogleTokenVerifierAdapter(),
     )
-    try {
-      const { isNew, ...tokens } = await useCase.execute(body)
-      reply.status(isNew ? 201 : 200).send(tokens)
-    } catch (err) {
-      if (err instanceof DomainError) {
-        reply.status(err.statusCode).send({ error: err.message, code: err.code })
-        return
-      }
-      throw err
-    }
+    const { isNew, ...tokens } = await useCase.execute(body)
+    reply.status(isNew ? 201 : 200).send(tokens)
   }
 }

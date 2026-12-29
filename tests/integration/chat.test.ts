@@ -186,6 +186,55 @@ describe('Chat Integration Tests', () => {
   })
 
   describe('CHAT-04: Message history REST', () => {
+    it('paginação não pula nem repete mensagens com o mesmo createdAt', async () => {
+      const app = await buildApp({ testing: true })
+      await app.ready()
+      const { chat, recUser, recToken } = await setupChatWorld(app)
+      const createdAt = new Date()
+      await prisma.message.createMany({
+        data: Array.from({ length: 5 }, (_, i) => ({ chatId: chat.id, senderId: recUser.id, content: `m${i}`, createdAt })),
+      })
+      const seen: string[] = []
+      let cursor: string | null = null
+      do {
+        const res: supertest.Response = await supertest(app.server)
+          .get(`/chats/${chat.id}/messages`)
+          .query(cursor ? { limit: 2, cursor } : { limit: 2 })
+          .set('Authorization', `Bearer ${recToken}`)
+        expect(res.status).toBe(200)
+        seen.push(...res.body.data.map((m: { id: string }) => m.id))
+        cursor = res.body.nextCursor
+      } while (cursor)
+      expect(seen).toHaveLength(5)
+      expect(new Set(seen).size).toBe(5)
+      await app.close()
+    })
+
+    it.each([
+      ['CHAT_INACTIVE', { isActive: false }],
+      ['CHAT_EXPIRED', { expiresAt: new Date(Date.now() - 60_000) }],
+    ])('%s: bloqueia o envio via WS e mantém o histórico legível', async (code, state) => {
+      const app = await buildApp({ testing: true })
+      await app.ready()
+      const { chat, recToken } = await setupChatWorld(app)
+      await prisma.chat.update({ where: { id: chat.id }, data: state })
+      const ws = await app.injectWS(`/chats/${chat.id}/ws`, {
+        headers: { authorization: `Bearer ${recToken}` },
+      }) as unknown as WS
+      const errorMsg = await new Promise<string>((resolve) => {
+        ws.once('message', (data) => resolve(data.toString()))
+        ws.send(JSON.stringify({ content: 'blocked' }))
+      })
+      expect(JSON.parse(errorMsg)).toEqual({ error: code })
+      expect(await prisma.message.count({ where: { chatId: chat.id } })).toBe(0)
+      const res = await supertest(app.server)
+        .get(`/chats/${chat.id}/messages`)
+        .set('Authorization', `Bearer ${recToken}`)
+      expect(res.status).toBe(200)
+      ws.terminate()
+      await app.close()
+    })
+
     it('GET /chats returns list of chats for authenticated user', async () => {
       const app = await buildApp({ testing: true })
       await app.ready()

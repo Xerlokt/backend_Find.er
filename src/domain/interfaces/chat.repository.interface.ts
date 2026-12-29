@@ -5,6 +5,8 @@ export interface ChatParticipants {
   candidateUserId: string
   recruiterUserId: string
   companyName: string
+  isActive: boolean
+  expiresAt: Date | null
 }
 
 export interface ChatListItem {

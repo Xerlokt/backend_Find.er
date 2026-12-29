@@ -6,7 +6,6 @@ import { UpdateJobUseCase } from '../../application/use-cases/job/update-job.use
 import { DeactivateJobUseCase } from '../../application/use-cases/job/deactivate-job.use-case'
 import { ListJobsByRecruiterUseCase } from '../../application/use-cases/job/list-jobs-by-recruiter.use-case'
 import { GetJobByIdUseCase } from '../../application/use-cases/job/get-job-by-id.use-case'
-import { DomainError } from '../../application/errors/domain.error'
 import { ICachePort } from '../../application/ports/cache.port'
 
 // Local type — NOT re-exported from route file
@@ -56,82 +55,42 @@ export class JobController {
   async create(request: FastifyRequest, reply: FastifyReply): Promise<void> {
     const body = CreateJobSchema.parse(request.body)
     const useCase = new CreateJobUseCase(new JobRepository())
-    try {
-      const job = await useCase.execute(request.user.id, {
-        ...body,
-        expiresAt: new Date(body.expiresAt),
-      })
-      reply.status(201).send(job)
-    } catch (err) {
-      if (err instanceof DomainError) {
-        reply.status(err.statusCode).send({ error: err.message, code: err.code })
-        return
-      }
-      throw err
-    }
+    const job = await useCase.execute(request.user.id, {
+      ...body,
+      expiresAt: new Date(body.expiresAt),
+    })
+    reply.status(201).send(job)
   }
 
   async listMine(request: FastifyRequest, reply: FastifyReply): Promise<void> {
     const useCase = new ListJobsByRecruiterUseCase(new JobRepository())
-    try {
-      const jobs = await useCase.execute(request.user.id)
-      reply.status(200).send(jobs)
-    } catch (err) {
-      if (err instanceof DomainError) {
-        reply.status(err.statusCode).send({ error: err.message, code: err.code })
-        return
-      }
-      throw err
-    }
+    const jobs = await useCase.execute(request.user.id)
+    reply.status(200).send(jobs)
   }
 
   async getById(request: FastifyRequest, reply: FastifyReply): Promise<void> {
     const params = JobParamsSchema.parse(request.params)
     const useCase = new GetJobByIdUseCase(new JobRepository())
-    try {
-      const job = await useCase.execute(params.id)
-      reply.status(200).send({ ...job, rankings: [] as RankingItem[] })
-    } catch (err) {
-      if (err instanceof DomainError) {
-        reply.status(err.statusCode).send({ error: err.message, code: err.code })
-        return
-      }
-      throw err
-    }
+    const job = await useCase.execute(params.id)
+    reply.status(200).send({ ...job, rankings: [] as RankingItem[] })
   }
 
   async update(request: FastifyRequest, reply: FastifyReply): Promise<void> {
     const params = JobParamsSchema.parse(request.params)
     const body = UpdateJobSchema.parse(request.body)
     const useCase = new UpdateJobUseCase(new JobRepository(), this.opts.cache)
-    try {
-      const { expiresAt: expiresAtStr, ...rest } = body
-      const job = await useCase.execute(request.user.id, params.id, {
-        ...rest,
-        ...(expiresAtStr ? { expiresAt: new Date(expiresAtStr) } : {}),
-      })
-      reply.status(200).send(job)
-    } catch (err) {
-      if (err instanceof DomainError) {
-        reply.status(err.statusCode).send({ error: err.message, code: err.code })
-        return
-      }
-      throw err
-    }
+    const { expiresAt: expiresAtStr, ...rest } = body
+    const job = await useCase.execute(request.user.id, params.id, {
+      ...rest,
+      ...(expiresAtStr ? { expiresAt: new Date(expiresAtStr) } : {}),
+    })
+    reply.status(200).send(job)
   }
 
   async deactivate(request: FastifyRequest, reply: FastifyReply): Promise<void> {
     const params = JobParamsSchema.parse(request.params)
     const useCase = new DeactivateJobUseCase(new JobRepository())
-    try {
-      const job = await useCase.execute(request.user.id, params.id)
-      reply.status(200).send(job)
-    } catch (err) {
-      if (err instanceof DomainError) {
-        reply.status(err.statusCode).send({ error: err.message, code: err.code })
-        return
-      }
-      throw err
-    }
+    const job = await useCase.execute(request.user.id, params.id)
+    reply.status(200).send(job)
   }
 }

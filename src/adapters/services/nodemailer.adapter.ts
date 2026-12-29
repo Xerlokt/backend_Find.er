@@ -2,7 +2,8 @@ import nodemailer, { Transporter } from 'nodemailer'
 import type { IMailerPort } from '../../application/ports/mailer.port'
 
 /**
- * Envia email por SMTP. Sem SMTP_HOST (dev/test), só imprime o código no log do servidor; em produção falha sem imprimir o código.
+ * Envia email por SMTP. Sem SMTP_HOST, imprime o código no log do servidor só com NODE_ENV=development ou test;
+ * em qualquer outro caso (inclusive NODE_ENV ausente) falha sem imprimir o código.
  */
 export class NodemailerAdapter implements IMailerPort {
   private transporter?: Transporter
@@ -25,8 +26,9 @@ export class NodemailerAdapter implements IMailerPort {
   async sendVerificationCode(to: string, code: string, expiresInMinutes: number): Promise<void> {
     const transporter = this.getTransporter()
     if (!transporter) {
-      // em produção o código nunca vai para o log (quem lê o log tomaria a conta): falha e o use case responde 502
-      if (process.env.NODE_ENV === 'production') {
+      // falha fechada: fora de dev/test o código nunca vai para o log (quem lê o log tomaria a conta);
+      // o use case responde 502
+      if (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test') {
         console.error('[mailer] SMTP_HOST não configurado — email de verificação não enviado')
         throw new Error('SMTP não configurado')
       }

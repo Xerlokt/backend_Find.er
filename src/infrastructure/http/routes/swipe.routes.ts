@@ -10,10 +10,9 @@ import { IWeightsRepository } from '../../../domain/interfaces/weights.repositor
 type SwipeRouteOpts = { chat: IChatPort; neo4j: IRecommendationRepository; cache: ICachePort; weights: IWeightsRepository }
 
 // RankingItem — response shape for GET /jobs/:jobId/ranking (Decision 04-04)
-// Updated in Phase 16: profile is FullProfile | CensoredProfile — never null for any swipe state.
-// Accepted trade-off: cached entries from before Phase 16 may return profile: null for up to 30s (TTL).
+// profile is FullProfile | CensoredProfile — never null for any swipe state.
 export type RankingItem = {
-  candidateId?: string  // present only for FullProfile (revealed) candidates — omitted for DISLIKE-locked (REC-03)
+  candidateId?: string  // present only for FullProfile (revealed) candidates — omitted for locked ones (DISLIKE or no swipe) (REC-03)
   fitScore: number
   distanceKm: number | null
   rank: number

@@ -58,7 +58,7 @@ describe('PurchaseCreditsUseCase (simulated payment)', () => {
   })
 })
 
-describe('PurchaseCreditsUseCase (bloqueio em produção)', () => {
+describe('PurchaseCreditsUseCase (bloqueio fora de development/test)', () => {
   const envOriginal = { nodeEnv: process.env.NODE_ENV, allow: process.env.ALLOW_SIMULATED_PURCHASE }
   afterEach(() => {
     process.env.NODE_ENV = envOriginal.nodeEnv
@@ -90,6 +90,24 @@ describe('PurchaseCreditsUseCase (bloqueio em produção)', () => {
     await expect(new PurchaseCreditsUseCase(repo as any).execute('user-1', CREDIT_PACKAGES[0].id))
       .rejects.toMatchObject({ code: 'PAYMENTS_NOT_AVAILABLE' })
   })
+
+  it.each([undefined, '', 'staging', 'prod', 'Development'])('NODE_ENV=%p sem opt-in: 501 e nada é creditado', async (nodeEnv) => {
+    if (nodeEnv === undefined) delete (process.env as Record<string, string | undefined>).NODE_ENV
+    else process.env.NODE_ENV = nodeEnv
+    delete process.env.ALLOW_SIMULATED_PURCHASE
+    const repo = makeRepo()
+    await expect(new PurchaseCreditsUseCase(repo as any).execute('user-1', CREDIT_PACKAGES[0].id))
+      .rejects.toMatchObject({ code: 'PAYMENTS_NOT_AVAILABLE', statusCode: 501 })
+    expect(repo.grantCredits).not.toHaveBeenCalled()
+  })
+
+  it.each(['development', 'test'])('NODE_ENV=%s: a compra simulada funciona sem opt-in', async (nodeEnv) => {
+    process.env.NODE_ENV = nodeEnv
+    delete process.env.ALLOW_SIMULATED_PURCHASE
+    const repo = makeRepo()
+    await new PurchaseCreditsUseCase(repo as any).execute('user-1', CREDIT_PACKAGES[0].id)
+    expect(repo.grantCredits).toHaveBeenCalled()
+  })
 })
 
 describe('GetMyTransactionsUseCase', () => {
@@ -111,4 +129,5 @@ describe('GetMyTransactionsUseCase', () => {
       .rejects.toMatchObject({ code: 'FORBIDDEN', statusCode: 403 })
     expect(companies.getTransactions).not.toHaveBeenCalled()
   })
+
 })

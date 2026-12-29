@@ -2,10 +2,11 @@ import { ICreditRepository } from '../../../domain/interfaces/credit.repository.
 import { DomainError } from '../../errors/domain.error'
 import { findCreditPackage } from './credits.constants'
 
-// A compra simulada só é permitida fora de produção, ou em produção com opt-in explícito
-// (ALLOW_SIMULATED_PURCHASE=true, ex.: ambiente de demonstração). Lido a cada chamada.
+// Falha fechada: a compra simulada só é permitida com NODE_ENV=development/test, ou com opt-in explícito
+// (ALLOW_SIMULATED_PURCHASE=true, ex.: ambiente de demonstração). NODE_ENV ausente bloqueia. Lido a cada chamada.
 function simulatedPurchaseAllowed(): boolean {
-  return process.env.NODE_ENV !== 'production' || process.env.ALLOW_SIMULATED_PURCHASE === 'true'
+  const env = process.env.NODE_ENV
+  return env === 'development' || env === 'test' || process.env.ALLOW_SIMULATED_PURCHASE === 'true'
 }
 
 /**

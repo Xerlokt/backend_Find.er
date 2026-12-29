@@ -9,7 +9,7 @@ export class GetFeedUseCase {
     private readonly repo: ISwipeRepository,
     private readonly rec: IRecommendationRepository,
     private readonly cache: ICachePort,
-    private readonly weights: IWeightsRepository,  // LEARN-02: personal weights for feed (implemented in Plan 02)
+    private readonly weights: IWeightsRepository,  // LEARN-02: personal weights for feed
   ) {}
 
   async execute(userId: string, cursor: string | undefined, limit: number) {
@@ -47,7 +47,7 @@ export class GetFeedUseCase {
     // Impressão para as estatísticas da empresa; falhar aqui não pode derrubar o feed
     try { await this.repo.recordViews(candidate.id, data.map((j) => j.id)) } catch { /* ok */ }
 
-    // FitScoreInput requires id field — construct explicitly (Pitfall 3 — old IRecommendationService did not require id)
+    // FitScoreInput requires id field — construct explicitly
     // Neo4j fora do ar não derruba o feed: a vaga entra com score 0 e o resultado não é cacheado
     let degraded = false
     const scoredData = await Promise.all(

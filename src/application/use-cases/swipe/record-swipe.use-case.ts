@@ -1,7 +1,8 @@
 import { ISwipeRepository } from '../../../domain/interfaces/swipe.repository.interface'
 import { IChatPort } from '../../ports/chat.port'
 import { ICachePort } from '../../ports/cache.port'
-import { IWeightsRepository } from '../../../domain/interfaces/weights.repository.interface'
+import { IWeightsRepository, WeightSet, WeightsData } from '../../../domain/interfaces/weights.repository.interface'
+import { CandidateWeights } from '../../../domain/entities/candidate-weights.entity'
 import { GLOBAL_WEIGHT_DEFAULTS } from './weights.constants'
 import { haversineKm } from '../../utils/haversine'
 import { Swipe, SwipeDirection } from '../../../domain/entities/swipe.entity'
@@ -81,6 +82,50 @@ export class RecordSwipeUseCase {
     return { profession, skills, location, modality, salary }
   }
 
+  private static nextWeights(current: CandidateWeights | null, observed: WeightSet): WeightsData {
+    const old = current
+      ? {
+          profession: current.professionWeight,
+          skills: current.skillsWeight,
+          location: current.locationWeight,
+          modality: current.modalityWeight,
+          salary: current.salaryWeight,
+        }
+      : { ...GLOBAL_WEIGHT_DEFAULTS }
+
+    // α = 0.1 (D-01): new_w = 0.1 * observed_score + 0.9 * old_weight
+    const ALPHA = 0.1
+    const raw = {
+      profession: ALPHA * observed.profession + (1 - ALPHA) * old.profession,
+      skills:     ALPHA * observed.skills     + (1 - ALPHA) * old.skills,
+      location:   ALPHA * observed.location   + (1 - ALPHA) * old.location,
+      modality:   ALPHA * observed.modality   + (1 - ALPHA) * old.modality,
+      salary:     ALPHA * observed.salary     + (1 - ALPHA) * old.salary,
+    }
+
+    // Renormalize to sum = 1.0 (D-04 — prevent float precision drift)
+    const sum = Object.values(raw).reduce((a, b) => a + b, 0)
+    const normalized =
+      sum > 0
+        ? {
+            profession: raw.profession / sum,
+            skills:     raw.skills     / sum,
+            location:   raw.location   / sum,
+            modality:   raw.modality   / sum,
+            salary:     raw.salary     / sum,
+          }
+        : { ...GLOBAL_WEIGHT_DEFAULTS }
+
+    return {
+      professionWeight: normalized.profession,
+      skillsWeight:     normalized.skills,
+      locationWeight:   normalized.location,
+      modalityWeight:   normalized.modality,
+      salaryWeight:     normalized.salary,
+      likeCount: (current?.likeCount ?? 0) + 1,
+    }
+  }
+
   async execute(
     userId: string,
     jobId: string,
@@ -124,48 +169,8 @@ export class RecordSwipeUseCase {
       // EMA weight update (LEARN-01, D-01 through D-11)
       // Factor scores: inline pure math — no Neo4j session per LIKE (RESEARCH Pitfall 2)
       const observed = RecordSwipeUseCase.computeFactorScores(candidate, job)
-      const existing = await this.weights.findByCandidateId(candidate.id)
-      const old = existing
-        ? {
-            profession: existing.professionWeight,
-            skills: existing.skillsWeight,
-            location: existing.locationWeight,
-            modality: existing.modalityWeight,
-            salary: existing.salaryWeight,
-          }
-        : { ...GLOBAL_WEIGHT_DEFAULTS }
-
-      // α = 0.1 (D-01): new_w = 0.1 * observed_score + 0.9 * old_weight
-      const ALPHA = 0.1
-      const raw = {
-        profession: ALPHA * observed.profession + (1 - ALPHA) * old.profession,
-        skills:     ALPHA * observed.skills     + (1 - ALPHA) * old.skills,
-        location:   ALPHA * observed.location   + (1 - ALPHA) * old.location,
-        modality:   ALPHA * observed.modality   + (1 - ALPHA) * old.modality,
-        salary:     ALPHA * observed.salary     + (1 - ALPHA) * old.salary,
-      }
-
-      // Renormalize to sum = 1.0 (D-04 — prevent float precision drift)
-      const sum = Object.values(raw).reduce((a, b) => a + b, 0)
-      const normalized =
-        sum > 0
-          ? {
-              profession: raw.profession / sum,
-              skills:     raw.skills     / sum,
-              location:   raw.location   / sum,
-              modality:   raw.modality   / sum,
-              salary:     raw.salary     / sum,
-            }
-          : { ...GLOBAL_WEIGHT_DEFAULTS }
-
-      await this.weights.upsertWeights(candidate.id, {
-        professionWeight: normalized.profession,
-        skillsWeight:     normalized.skills,
-        locationWeight:   normalized.location,
-        modalityWeight:   normalized.modality,
-        salaryWeight:     normalized.salary,
-        likeCount: (existing?.likeCount ?? 0) + 1,
-      })
+      // leitura + gravação atômicas no repositório: LIKEs simultâneos não perdem atualização
+      await this.weights.updateWeights(candidate.id, (current) => RecordSwipeUseCase.nextWeights(current, observed))
     }
 
     return { ...swipe, chatId }

@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify'
 import { ICnpjLookupPort } from '../../../application/ports/cnpj-lookup.port'
 import { IMailerPort } from '../../../application/ports/mailer.port'
 import { authenticateUnverified } from '../plugins/authenticate.hook'
+import { loginEmailRateLimit } from '../plugins/login-email-rate-limit'
 import { AuthController } from '../../../adapters/controllers/auth.controller'
 
 export interface AuthRoutesOptions {
@@ -25,7 +26,8 @@ export async function authRoutes(app: FastifyInstance, opts: AuthRoutesOptions =
   }, ctrl.previewCnpj.bind(ctrl))
 
   app.post('/login', {
-    config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
+    config: { rateLimit: { max: 5, timeWindow: '1 minute' } }, // por IP
+    preHandler: [loginEmailRateLimit(app)], // por email
   }, ctrl.login.bind(ctrl))
 
   app.post('/refresh', {

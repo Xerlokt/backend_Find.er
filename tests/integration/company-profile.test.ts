@@ -106,6 +106,24 @@ describe('Company profile — Integration', () => {
     await app.close()
   })
 
+  it('fotos: uploads concorrentes não passam do limite de 8', async () => {
+    const { app, company, token } = await setup()
+    for (let i = 0; i < 7; i++) {
+      await prisma.companyPhoto.create({ data: { companyId: company.id, url: `http://x/${i}.png`, position: i } })
+    }
+
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        supertest(app.server).post(`/companies/${company.id}/photos`).set('Authorization', `Bearer ${token}`).attach('file', PNG, { filename: 'a.png', contentType: 'image/png' }),
+      ),
+    )
+
+    expect(results.filter((r) => r.status === 201)).toHaveLength(1)
+    expect(results.filter((r) => r.body.code === 'PHOTO_LIMIT')).toHaveLength(4)
+    expect(await prisma.companyPhoto.count({ where: { companyId: company.id } })).toBe(8)
+    await app.close()
+  })
+
   it('logo: POST /companies/:id/logo grava logoUrl', async () => {
     const { app, company, token } = await setup()
     const res = await supertest(app.server).post(`/companies/${company.id}/logo`).set('Authorization', `Bearer ${token}`).attach('file', PNG, { filename: 'l.png', contentType: 'image/png' })

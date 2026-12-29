@@ -8,7 +8,7 @@ Backend completo de uma plataforma de match entre candidatos e vagas, estilo swi
 
 ## Stack
 
-Node.js 20, TypeScript 5, Fastify 4, Prisma ORM, PostgreSQL 16, Neo4j 5, Jest 29, Supertest, Docker Compose.
+Node.js 20, TypeScript 6, Fastify 5, Prisma 7 (ORM), zod 4, PostgreSQL 16, Neo4j 5 (neo4j-driver 6), Redis 7 (ioredis 5), Jest 30 (ts-jest 29), Supertest 7, Docker Compose.
 
 ## Architecture Rules (enforced)
 

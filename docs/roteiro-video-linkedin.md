@@ -4,7 +4,7 @@
 **Formato:** tela dividida (celular à esquerda, site do recrutador à direita) + voz em off sua. Legendas embutidas obrigatórias (a maioria assiste sem som).
 **Tom:** direto, técnico sem jargão no começo, jargão só na parte de arquitetura.
 
-> Antes de gravar: suba o backend (`docker compose up -d` + `npm run dev`), rode `npm run seed:candidates` para o ranking ter gente, e abra o app (`npm run candidate`) e o site (`npm run recruiter`).
+> Antes de gravar: suba o backend (`docker compose up -d` + `npm run dev`), rode `npm run seed:candidates` (exige `SEED_CANDIDATE_PASSWORD` com 12+ caracteres) para o ranking ter gente, e abra o app (`npm run candidate`) e o site (`npm run recruiter`).
 
 ---
 

@@ -1,4 +1,4 @@
-// Local port interface — avoids importing CreditService from src/modules/credits/ (Phase 12 migration)
+// Local port interface — application/ não importa o CreditService (adapters/)
 interface ICreditGrantPort {
   grantCredits(companyId: string, amount: number, reason?: string): Promise<unknown>
 }

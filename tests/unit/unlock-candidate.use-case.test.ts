@@ -4,6 +4,9 @@ import type { ICreditRepository } from '../../src/domain/interfaces/credit.repos
 import type { IChatPort } from '../../src/application/ports/chat.port'
 import type { ICachePort } from '../../src/application/ports/cache.port'
 import { encodeUnlockToken } from '../../src/application/utils/unlock-token'
+import { configureAppSecret } from '../../src/application/config/app-secret'
+
+configureAppSecret('test-secret')
 
 const makeRepo = (): jest.Mocked<ICreditRepository> => ({
   findRecruiterByUserId: jest.fn(),
@@ -86,8 +89,6 @@ describe('UnlockCandidateUseCase', () => {
       repo.findRecruiterByUserId.mockResolvedValue(rich as any)
       repo.findJobById.mockResolvedValue(job as any)
     }
-
-    beforeEach(() => { process.env.JWT_SECRET = 'test-secret' })
 
     it('unlocks a candidate who never swiped, resolving the opaque unlockToken, and charges credits', async () => {
       const repo = makeRepo()

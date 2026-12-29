@@ -1,4 +1,5 @@
 import { createHmac, randomInt, timingSafeEqual } from 'crypto'
+import { getAppSecret } from '../../config/app-secret'
 
 export const CODE_TTL_MINUTES = 10
 export const MAX_ATTEMPTS = 5
@@ -9,7 +10,7 @@ export function generateCode(): string {
 }
 
 export function hashCode(userId: string, code: string): string {
-  return createHmac('sha256', process.env.JWT_SECRET ?? '').update(`${userId}:${code}`).digest('hex')
+  return createHmac('sha256', getAppSecret()).update(`${userId}:${code}`).digest('hex')
 }
 
 export function codesMatch(expectedHash: string, userId: string, code: string): boolean {

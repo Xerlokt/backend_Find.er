@@ -1,3 +1,5 @@
+import { configureAppSecret } from '../../src/application/config/app-secret'
+configureAppSecret('test-secret')
 import { GetRankingUseCase, MAX_RANKING_SWIPES, censorProfile, buildFitReasons, type CensoredProfile, type FullProfile } from '../../src/application/use-cases/swipe/get-ranking.use-case'
 import type { ISwipeRepository } from '../../src/domain/interfaces/swipe.repository.interface'
 import type { IRecommendationRepository } from '../../src/domain/interfaces/recommendation.repository.interface'
@@ -395,7 +397,7 @@ describe('buildFitReasons() pure function', () => {
 describe('GetRankingUseCase — candidates without swipe (best-fit pool)', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    process.env.JWT_SECRET = 'test-secret'
+    configureAppSecret('test-secret')
   })
 
   const setup = () => {

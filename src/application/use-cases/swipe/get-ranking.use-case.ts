@@ -26,7 +26,7 @@ export interface FullProfile {
 }
 
 export interface CensoredProfile {
-  // Identity fields — always null for DISLIKE-locked candidates (REC-03)
+  // Identity fields — always null for locked candidates, DISLIKE or no swipe (REC-03)
   name: null
   avatarUrl: null
   bio: null
@@ -41,7 +41,6 @@ export type RankingProfile = FullProfile | CensoredProfile
 /**
  * Generates human-readable fit reason strings for a censored candidate card.
  * Pure function — no side effects, no DB access (REC-02).
- * RED stub: throws until 16-02 implements the body.
  */
 export function buildFitReasons(
   candidate: { salaryExpectation: number | null; professionId: string },
@@ -77,7 +76,6 @@ export function buildFitReasons(
  * Returns FullProfile when candidate is revealed (LIKE or unlocked DISLIKE).
  * Returns CensoredProfile when candidate is locked (DISLIKE or no swipe yet, and not unlocked).
  * Pure function — no side effects, no DB access.
- * RED stub: throws until 16-02 implements the body.
  */
 export function censorProfile(
   swipe: { direction: string | null; candidate: { name: string; avatarUrl: string | null; bio: string | null; skills: string[]; professionId: string; preferredModalities: string[]; salaryExpectation: number | null; discDominant?: string | null } },

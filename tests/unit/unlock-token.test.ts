@@ -1,11 +1,13 @@
 import { encodeUnlockToken, decodeUnlockToken } from '../../src/application/utils/unlock-token'
+import { configureAppSecret } from '../../src/application/config/app-secret'
+import { createCipheriv, createHash } from 'crypto'
 
 describe('unlock-token', () => {
   const candidateId = '3f1c2b1e-6a0e-4a52-9b6f-0e9a2a6d9c11'
   const jobId = '8a7d9a3c-2f19-4f35-b1f6-5c1d4c8e7a22'
 
   beforeEach(() => {
-    process.env.JWT_SECRET = 'test-secret'
+    configureAppSecret('test-secret')
   })
 
   it('round-trips the candidate id for the same job', () => {
@@ -39,8 +41,18 @@ describe('unlock-token', () => {
 
   it('rejects a token made with another secret', () => {
     const token = encodeUnlockToken(candidateId, jobId)
-    process.env.JWT_SECRET = 'other-secret'
+    configureAppSecret('other-secret')
     expect(decodeUnlockToken(token, jobId)).toBeNull()
+  })
+
+  it('keeps the existing token format (tokens already issued still decode)', () => {
+    const iv = Buffer.alloc(12, 7)
+    const key = createHash('sha256').update('unlock-token:test-secret').digest()
+    const cipher = createCipheriv('aes-256-gcm', key, iv)
+    cipher.setAAD(Buffer.from(jobId))
+    const enc = Buffer.concat([cipher.update(candidateId, 'utf8'), cipher.final()])
+    const token = Buffer.concat([iv, cipher.getAuthTag(), enc]).toString('base64url')
+    expect(decodeUnlockToken(token, jobId)).toBe(candidateId)
   })
 
   it('returns null for garbage and for a raw uuid', () => {

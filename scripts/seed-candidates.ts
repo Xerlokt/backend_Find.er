@@ -1,6 +1,7 @@
 // Mock: cria ~24 candidatos de teste variados para o ranking do recrutador (melhores por fit, censurados).
-// Uso: npm run seed:candidates   (precisa do Postgres do docker-compose no ar; não precisa do Neo4j)
-// Idempotente: chaveado pelo email (@mock.finder.test). Senha de todos: Senha123!
+// Uso: SEED_CANDIDATE_PASSWORD='senha-com-12-ou-mais' npm run seed:candidates
+//      (precisa do Postgres do docker-compose no ar; não precisa do Neo4j). Recusa rodar com NODE_ENV=production.
+// Idempotente: chaveado pelo email (@mock.finder.test). Senha de todos: SEED_CANDIDATE_PASSWORD (rodar de novo redefine).
 // Alguns já têm LIKE/DISLIKE nas vagas do recrutador1@test.com, para aparecerem liberados no ranking.
 import 'dotenv/config'
 import bcrypt from 'bcryptjs'
@@ -67,7 +68,11 @@ const MOCKS: Mock[] = [
 ]
 
 async function main(): Promise<void> {
-  const passwordHash = await bcrypt.hash('Senha123!', 10)
+  if (process.env.NODE_ENV === 'production') throw new Error('seed:candidates não roda com NODE_ENV=production')
+  const password = process.env.SEED_CANDIDATE_PASSWORD
+  if (!password || password.length < 12) throw new Error('Defina SEED_CANDIDATE_PASSWORD com pelo menos 12 caracteres')
+
+  const passwordHash = await bcrypt.hash(password, 12)
 
   // vagas do recrutador1 por título, para os swipes
   const jobs = await prisma.job.findMany({
@@ -84,7 +89,7 @@ async function main(): Promise<void> {
     const existed = await prisma.user.findUnique({ where: { email }, select: { id: true } })
     const user = await prisma.user.upsert({
       where: { email },
-      update: {},
+      update: { passwordHash },
       create: { email, passwordHash, role: 'CANDIDATE', emailVerifiedAt: new Date() },
     })
     if (!existed) created++

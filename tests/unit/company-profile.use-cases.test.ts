@@ -57,7 +57,7 @@ describe('AddCompanyPhotoUseCase', () => {
     const storage = makeStorage()
     await new AddCompanyPhotoUseCase(repo, storage).execute('u1', 'c1', PNG)
     expect(storage.save).toHaveBeenCalledWith(PNG, 'png')
-    expect(repo.addPhoto).toHaveBeenCalledWith('c1', 'http://x/uploads/new.png')
+    expect(repo.addPhoto).toHaveBeenCalledWith('c1', 'http://x/uploads/new.png', MAX_COMPANY_PHOTOS)
   })
 
   it('422 INVALID_IMAGE para arquivo que não é imagem, sem gravar nada', async () => {
@@ -73,6 +73,30 @@ describe('AddCompanyPhotoUseCase', () => {
     const storage = makeStorage()
     await expect(new AddCompanyPhotoUseCase(repo, storage).execute('u1', 'c1', PNG)).rejects.toMatchObject({ code: 'PHOTO_LIMIT' })
     expect(storage.save).not.toHaveBeenCalled()
+  })
+
+  it('422 PHOTO_LIMIT e apaga o arquivo quando o limite é atingido por upload concorrente', async () => {
+    const repo = makeRepo()
+    repo.addPhoto.mockResolvedValue(null)
+    const storage = makeStorage()
+    await expect(new AddCompanyPhotoUseCase(repo, storage).execute('u1', 'c1', PNG)).rejects.toMatchObject({ code: 'PHOTO_LIMIT' })
+    expect(storage.remove).toHaveBeenCalledWith('http://x/uploads/new.png')
+  })
+
+  it('apaga o arquivo se o insert no banco falhar e propaga o erro', async () => {
+    const repo = makeRepo()
+    repo.addPhoto.mockRejectedValue(new Error('db down'))
+    const storage = makeStorage()
+    await expect(new AddCompanyPhotoUseCase(repo, storage).execute('u1', 'c1', PNG)).rejects.toThrow('db down')
+    expect(storage.remove).toHaveBeenCalledWith('http://x/uploads/new.png')
+  })
+
+  it('mantém o erro original se a limpeza do arquivo também falhar', async () => {
+    const repo = makeRepo()
+    repo.addPhoto.mockRejectedValue(new Error('db down'))
+    const storage = makeStorage()
+    storage.remove.mockRejectedValue(new Error('disk'))
+    await expect(new AddCompanyPhotoUseCase(repo, storage).execute('u1', 'c1', PNG)).rejects.toThrow('db down')
   })
 
   it('403 para recrutador de outra empresa', async () => {
@@ -107,6 +131,16 @@ describe('SetCompanyLogoUseCase', () => {
     await new SetCompanyLogoUseCase(repo, storage).execute('u1', 'c1', PNG)
     expect(repo.update).toHaveBeenCalledWith('c1', { logoUrl: 'http://x/uploads/new.png' })
     expect(storage.remove).toHaveBeenCalledWith('http://x/uploads/old.png')
+  })
+
+  it('apaga o arquivo novo (e preserva o antigo) se o update no banco falhar', async () => {
+    const repo = makeRepo()
+    repo.findById.mockResolvedValue({ id: 'c1', logoUrl: 'http://x/uploads/old.png' } as any)
+    repo.update.mockRejectedValue(new Error('db down'))
+    const storage = makeStorage()
+    await expect(new SetCompanyLogoUseCase(repo, storage).execute('u1', 'c1', PNG)).rejects.toThrow('db down')
+    expect(storage.remove).toHaveBeenCalledTimes(1)
+    expect(storage.remove).toHaveBeenCalledWith('http://x/uploads/new.png')
   })
 })
 

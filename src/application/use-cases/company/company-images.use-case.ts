@@ -13,17 +13,35 @@ function extOf(data: Buffer): string {
   return ext
 }
 
+function photoLimitError(): DomainError {
+  return new DomainError(`Limite de ${MAX_COMPANY_PHOTOS} fotos por empresa`, 'PHOTO_LIMIT', 422)
+}
+
+/** Executa a gravação no banco; se falhar, apaga o arquivo recém-salvo para não ficar órfão. */
+async function removeFileOnFailure<T>(storage: IFileStorage, url: string, persist: () => Promise<T>): Promise<T> {
+  try {
+    return await persist()
+  } catch (err) {
+    // falha na limpeza não pode esconder o erro original
+    await storage.remove(url).catch(() => undefined)
+    throw err
+  }
+}
+
 export class AddCompanyPhotoUseCase {
   constructor(private readonly repo: ICompanyRepository, private readonly storage: IFileStorage) {}
 
   async execute(userId: string, companyId: string, data: Buffer): Promise<CompanyPhoto> {
     await assertCompanyRecruiter(this.repo, userId, companyId)
     const ext = extOf(data)
-    if ((await this.repo.countPhotos(companyId)) >= MAX_COMPANY_PHOTOS) {
-      throw new DomainError(`Limite de ${MAX_COMPANY_PHOTOS} fotos por empresa`, 'PHOTO_LIMIT', 422)
-    }
+    // checagem antecipada só para não gravar arquivo à toa; quem garante o limite é o repo.addPhoto
+    if ((await this.repo.countPhotos(companyId)) >= MAX_COMPANY_PHOTOS) throw photoLimitError()
     const url = await this.storage.save(data, ext)
-    return this.repo.addPhoto(companyId, url)
+    return removeFileOnFailure(this.storage, url, async () => {
+      const photo = await this.repo.addPhoto(companyId, url, MAX_COMPANY_PHOTOS)
+      if (!photo) throw photoLimitError()
+      return photo
+    })
   }
 }
 
@@ -47,7 +65,7 @@ export class SetCompanyLogoUseCase {
     const ext = extOf(data)
     const previous = (await this.repo.findById(companyId))?.logoUrl
     const url = await this.storage.save(data, ext)
-    const company = await this.repo.update(companyId, { logoUrl: url })
+    const company = await removeFileOnFailure(this.storage, url, () => this.repo.update(companyId, { logoUrl: url }))
     if (previous) await this.storage.remove(previous)
     return company
   }

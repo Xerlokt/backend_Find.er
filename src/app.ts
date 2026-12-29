@@ -3,7 +3,10 @@ import fastifyWebsocket from '@fastify/websocket'
 import fastifyMultipart from '@fastify/multipart'
 import fastifyStatic from '@fastify/static'
 import { mkdirSync } from 'fs'
+import { configureAppSecret } from './application/config/app-secret'
 import { resolveTrustProxy } from './infrastructure/http/trust-proxy'
+import { websocketErrorHandler } from './infrastructure/http/websocket-error-handler'
+import { loggerOptions } from './infrastructure/http/log-redaction'
 import helmetPlugin from './infrastructure/http/plugins/helmet.plugin'
 import corsPlugin from './infrastructure/http/plugins/cors.plugin'
 import jwtPlugin from './infrastructure/http/plugins/jwt.plugin'
@@ -51,13 +54,18 @@ export interface BuildAppOptions {
   mailer?: IMailerPort
   /** injeção do armazenamento de imagens (testes); padrão: disco local em /uploads */
   storage?: IFileStorage
+  /** liga o logger gravando neste destino (testes) */
+  logStream?: { write(line: string): void }
 }
 
 export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({
-    logger: !opts.testing,
+    logger: opts.logStream ? { ...loggerOptions, stream: opts.logStream } : !opts.testing && loggerOptions,
     trustProxy: resolveTrustProxy(process.env.TRUST_PROXY),
   })
+
+  // Segredo usado pelos tokens de desbloqueio e pelos hashes de código de email
+  configureAppSecret(process.env.JWT_SECRET)
 
   // Security plugins registered first (SEC-07)
   await app.register(helmetPlugin)
@@ -67,7 +75,11 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   // WebSocket plugin — MUST be registered before any route using { websocket: true }
   // Registering after chatRoutes would cause Fastify to throw at route definition time (RESEARCH Pitfall 1)
-  await app.register(fastifyWebsocket)
+  // maxPayload: o padrão do ws é 100 MiB; 64 KiB cobre a maior mensagem válida (5000 caracteres, mesmo escapados)
+  await app.register(fastifyWebsocket, {
+    options: { maxPayload: 64 * 1024 },
+    errorHandler: websocketErrorHandler,
+  })
 
   // Upload de imagens (logo e fotos da empresa): 1 arquivo de até 5 MB por requisição
   await app.register(fastifyMultipart, { limits: { fileSize: 5 * 1024 * 1024, files: 1 } })
@@ -77,7 +89,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   // Global error handler
   app.setErrorHandler(errorHandler)
 
-  // Composition root: chat module (created before swipe/credits that depend on IChatService)
+  // Composition root: chat module (created before swipe/credits that depend on IChatPort)
   const chatRepo = new ChatRepository()
   const pushTokenRepo = new PushTokenRepository()
   // em teste não bate no Expo de verdade
@@ -107,15 +119,15 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   await app.register(recruiterRoutes, { prefix: '/recruiters' })
   await app.register(jobRoutes, { prefix: '/jobs', cache: redisAdapter })
 
-  // Swipe routes — IChatService, Neo4jAdapter, RedisAdapter, and WeightsRepository injected via opts (D-01, ARCH-04, SCALE-01, SCALE-02, LEARN-01)
+  // Swipe routes — IChatPort, Neo4jAdapter, RedisAdapter, and WeightsRepository injected via opts (D-01, ARCH-04, SCALE-01, SCALE-02, LEARN-01)
   await app.register(swipeRoutes, { prefix: '/swipes', chat: chatService, neo4j: neo4jAdapter, cache: redisAdapter, weights: weightsRepository })
   await app.register(swipeJobRoutes, { prefix: '/jobs', chat: chatService, neo4j: neo4jAdapter, cache: redisAdapter, weights: weightsRepository })
 
-  // Credits routes — IChatService injected via opts (D-01, ARCH-04)
+  // Credits routes — IChatPort injected via opts (D-01, ARCH-04)
   await app.register(creditsJobRoutes, { prefix: '/jobs', chat: chatService, cache: redisAdapter })
   await app.register(creditsStoreRoutes, { prefix: '/credits' })
 
-  // Composition root: admin — CreditService for grantCredits only (unlockCandidate removed, CR-01)
+  // Composition root: admin — CreditService for grantCredits only
   const creditRepo = new CreditRepository()
   const creditService = new CreditService(creditRepo)
   await app.register(adminRoutes, { prefix: '/admin', creditService })

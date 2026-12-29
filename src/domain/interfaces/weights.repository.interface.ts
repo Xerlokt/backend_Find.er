@@ -8,17 +8,23 @@ export type WeightSet = {
   salary: number
 }
 
+export type WeightsData = {
+  professionWeight: number
+  skillsWeight: number
+  locationWeight: number
+  modalityWeight: number
+  salaryWeight: number
+  likeCount: number
+}
+
 export interface IWeightsRepository {
-  upsertWeights(
+  /**
+   * Lê e grava os pesos do candidato de forma atômica: `compute` recebe o valor atual (null se ainda não há
+   * registro) e atualizações concorrentes do mesmo candidato entram em fila.
+   */
+  updateWeights(
     candidateId: string,
-    data: {
-      professionWeight: number
-      skillsWeight: number
-      locationWeight: number
-      modalityWeight: number
-      salaryWeight: number
-      likeCount: number
-    }
+    compute: (current: CandidateWeights | null) => WeightsData,
   ): Promise<CandidateWeights>
   findByCandidateId(candidateId: string): Promise<CandidateWeights | null>
 }

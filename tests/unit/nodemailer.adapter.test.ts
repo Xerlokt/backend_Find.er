@@ -31,6 +31,14 @@ describe('NodemailerAdapter sem SMTP_HOST', () => {
     expect(allOutput()).toMatch(/SMTP/)
   })
 
+  it.each([undefined, '', 'staging', 'prod'])('NODE_ENV=%p falha fechado: lança e NÃO imprime o código', async (value) => {
+    const env = process.env as Record<string, string | undefined>
+    if (value === undefined) delete env.NODE_ENV
+    else env.NODE_ENV = value
+    await expect(new NodemailerAdapter().sendVerificationCode('a@x.com', '123456', 10)).rejects.toThrow(/SMTP/)
+    expect(allOutput()).not.toContain('123456')
+  })
+
   it('em development mantém o comportamento: imprime o código e não lança', async () => {
     ;(process.env as Record<string, string>).NODE_ENV = 'development'
     await expect(new NodemailerAdapter().sendVerificationCode('a@x.com', '123456', 10)).resolves.toBeUndefined()

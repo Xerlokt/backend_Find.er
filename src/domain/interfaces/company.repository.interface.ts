@@ -35,11 +35,11 @@ export interface ICompanyRepository {
       logoUrl?: string
     }
   }): Promise<{ user: User; company: Company }>
-  adjustCredits(companyId: string, delta: number, reason?: string): Promise<Company>
   getTransactions(companyId: string): Promise<CreditTransaction[]>
   update(id: string, data: { description?: string | null; tradeName?: string | null; logoUrl?: string | null }): Promise<Company>
   countPhotos(companyId: string): Promise<number>
-  addPhoto(companyId: string, url: string): Promise<CompanyPhoto>
+  /** Conta e insere atomicamente. Devolve null se a empresa já tem `maxPhotos` fotos. */
+  addPhoto(companyId: string, url: string, maxPhotos: number): Promise<CompanyPhoto | null>
   findPhoto(companyId: string, photoId: string): Promise<CompanyPhoto | null>
   deletePhoto(photoId: string): Promise<void>
   getJobStats(companyId: string): Promise<JobStatsRow[]>
